@@ -36,7 +36,12 @@ fun NyxApp(container: AppContainer) {
         )
         !prefs.hasProfile -> OnboardingScreen(
             onDone = { name, username, bio -> prefs.createProfile(name, username, bio) },
-            onOpenAccount = { accountPage = it },
+            onOpenAccount = { page, name, username, bio ->
+                if (Rules.isValidDisplayName(name) && Rules.isValidUsername(username)) {
+                    prefs.createProfile(name, username, bio)
+                }
+                accountPage = page
+            },
         )
         prefs.lockEnabled && !unlocked -> LockScreen(
             prefs = prefs,

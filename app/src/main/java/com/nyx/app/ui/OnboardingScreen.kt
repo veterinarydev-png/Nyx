@@ -31,7 +31,7 @@ import com.nyx.app.domain.Rules
 @Composable
 fun OnboardingScreen(
     onDone: (name: String, username: String, bio: String) -> Unit,
-    onOpenAccount: (String) -> Unit = {},
+    onOpenAccount: (page: String, name: String, username: String, bio: String) -> Unit = { _, _, _, _ -> },
 ) {
     var name by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
@@ -95,13 +95,13 @@ fun OnboardingScreen(
                 Text(stringResource(R.string.create_profile))
             }
             TextButton(
-                onClick = { onOpenAccount("login") },
+                onClick = { onOpenAccount("login", name.trim(), username.trim(), bio.trim()) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("عندي حساب بالفعل — تسجيل الدخول")
             }
             TextButton(
-                onClick = { onOpenAccount("register") },
+                onClick = { onOpenAccount("register", name.trim(), username.trim(), bio.trim()) },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("إنشاء حساب Nyx جديد")
