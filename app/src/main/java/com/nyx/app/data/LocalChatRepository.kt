@@ -18,7 +18,22 @@ import kotlinx.coroutines.withContext
 class LocalChatRepository(
     private val context: Context,
     private val helper: NyxDb,
+    private val ownerScope: () -> String = { DEVICE_SCOPE },
 ) : ChatRepository, SyncStore {
+
+    init {
+        // Older app versions stored every account's remote chats in one shared table.
+        // Claim those rows only when a valid account is already signed in; otherwise quarantine
+        // them until a later server sync can restore the correct account's history.
+        val scope = currentScope()
+        val legacyOwner = if (scope == DEVICE_SCOPE) LEGACY_UNCLAIMED_SCOPE else scope
+        helper.writableDatabase.execSQL(
+            "UPDATE conversations SET owner_scope=? WHERE owner_scope='device' AND remote_id IS NOT NULL",
+            arrayOf(legacyOwner),
+        )
+    }
+
+    private fun currentScope(): String = ownerScope().takeIf { it.isNotBlank() } ?: DEVICE_SCOPE
 
     private val changeCounter = MutableStateFlow(0L)
     override val changes: StateFlow<Long> = changeCounter
@@ -32,8 +47,8 @@ class LocalChatRepository(
     override suspend fun conversations(): List<Conversation> = withContext(Dispatchers.IO) {
         val out = ArrayList<Conversation>()
         helper.readableDatabase.rawQuery(
-            "SELECT $CONV_COLUMNS FROM conversations ORDER BY pinned DESC, last_message_at DESC",
-            null,
+            "SELECT $CONV_COLUMNS FROM conversations WHERE owner_scope=? ORDER BY pinned DESC, last_message_at DESC",
+            arrayOf(currentScope()),
         ).use { c ->
             while (c.moveToNext()) out.add(readConversation(c))
         }
@@ -41,14 +56,15 @@ class LocalChatRepository(
     }
 
     override suspend fun conversation(id: String): Conversation? = withContext(Dispatchers.IO) {
-        findConversation(helper.readableDatabase, id)
+        findConversation(helper.readableDatabase, id, currentScope())
     }
 
     override suspend fun messages(conversationId: String): List<Message> = withContext(Dispatchers.IO) {
         val out = ArrayList<Message>()
         helper.readableDatabase.rawQuery(
-            "SELECT $MSG_COLUMNS FROM messages WHERE conversation_id=? ORDER BY seq ASC",
-            arrayOf(conversationId),
+            "SELECT $MSG_COLUMNS FROM messages WHERE conversation_id=? " +
+                "AND conversation_id IN (SELECT id FROM conversations WHERE owner_scope=?) ORDER BY seq ASC",
+            arrayOf(conversationId, currentScope()),
         ).use { c ->
             while (c.moveToNext()) out.add(readMessage(c))
         }
@@ -59,7 +75,7 @@ class LocalChatRepository(
 
     override suspend fun ensureSavedMessages(): String = withContext(Dispatchers.IO) {
         val db = helper.writableDatabase
-        val existing = firstString(db, "SELECT id FROM conversations WHERE kind=? LIMIT 1", Conversation.KIND_SAVED)
+        val existing = firstString(db, "SELECT id FROM conversations WHERE kind=? AND owner_scope=? LIMIT 1", Conversation.KIND_SAVED, currentScope())
         if (existing != null) return@withContext existing
         val id = UUID.randomUUID().toString()
         insertConversation(db, id, "Saved messages", Conversation.KIND_SAVED)
@@ -96,7 +112,7 @@ class LocalChatRepository(
     override suspend fun saveDraft(conversationId: String, text: String) {
         withContext(Dispatchers.IO) {
             val cv = ContentValues().apply { put("draft", text) }
-            helper.writableDatabase.update("conversations", cv, "id=?", arrayOf(conversationId))
+            helper.writableDatabase.update("conversations", cv, "id=? AND owner_scope=?", arrayOf(conversationId, currentScope()))
         }
     }
 
@@ -204,13 +220,18 @@ class LocalChatRepository(
             val now = System.currentTimeMillis().toString()
             val affected = ArrayList<String>()
             db.rawQuery(
-                "SELECT DISTINCT conversation_id FROM messages WHERE expires_at > 0 AND expires_at <= ?",
-                arrayOf(now),
+                "SELECT DISTINCT m.conversation_id FROM messages m JOIN conversations c ON c.id=m.conversation_id " +
+                    "WHERE m.expires_at > 0 AND m.expires_at <= ? AND c.owner_scope=?",
+                arrayOf(now, currentScope()),
             ).use { c ->
                 while (c.moveToNext()) affected.add(c.getString(0))
             }
             if (affected.isEmpty()) return@withContext
-            db.delete("messages", "expires_at > 0 AND expires_at <= ?", arrayOf(now))
+            db.delete(
+                "messages",
+                "expires_at > 0 AND expires_at <= ? AND conversation_id IN (SELECT id FROM conversations WHERE owner_scope=?)",
+                arrayOf(now, currentScope()),
+            )
             for (id in affected) recomputeTail(db, id)
             bump()
         }
@@ -231,10 +252,10 @@ class LocalChatRepository(
         helper.readableDatabase.rawQuery(
             "SELECT m.id, m.client_id, m.body, m.reply_preview, m.remote_id, m.pending_op, c.remote_id " +
                 "FROM messages m JOIN conversations c ON c.id = m.conversation_id " +
-                "WHERE c.remote_id IS NOT NULL AND " +
+                "WHERE c.remote_id IS NOT NULL AND c.owner_scope=? AND " +
                 "((m.state = 1 AND m.remote_id IS NULL) OR (m.remote_id IS NOT NULL AND m.pending_op IS NOT NULL)) " +
                 "ORDER BY m.seq ASC",
-            null,
+            arrayOf(currentScope()),
         ).use { c ->
             while (c.moveToNext()) {
                 val remoteMsgId = if (c.isNull(4)) null else c.getString(4)
@@ -291,7 +312,7 @@ class LocalChatRepository(
         withContext(Dispatchers.IO) {
             val db = helper.writableDatabase
             val title = peerName.ifBlank { peerUsername }
-            val existing = firstString(db, "SELECT id FROM conversations WHERE remote_id=?", remoteId)
+            val existing = firstString(db, "SELECT id FROM conversations WHERE remote_id=? AND owner_scope=?", remoteId, currentScope())
             if (existing == null) {
                 val now = System.currentTimeMillis()
                 val incomingRequest = status == Conversation.STATUS_PENDING && !requestedByMe
@@ -303,6 +324,7 @@ class LocalChatRepository(
                     put("peer_username", peerUsername)
                     put("status", status)
                     put("requested_by_me", if (requestedByMe) 1 else 0)
+                    put("owner_scope", currentScope())
                     put("unread", if (incomingRequest) 1 else 0)
                     put("last_message_at", now)
                     put("created_at", now)
@@ -335,13 +357,13 @@ class LocalChatRepository(
     ) {
         withContext(Dispatchers.IO) {
             val db = helper.writableDatabase
-            val convLocalId = firstString(db, "SELECT id FROM conversations WHERE remote_id=?", remoteConvId)
+            val convLocalId = firstString(db, "SELECT id FROM conversations WHERE remote_id=? AND owner_scope=?", remoteConvId, currentScope())
                 ?: return@withContext
             val newBody = if (deleted) "" else body
 
-            var found = firstString(db, "SELECT id FROM messages WHERE remote_id=?", remoteId)
+            var found = firstString(db, "SELECT id FROM messages WHERE remote_id=? AND conversation_id=?", remoteId, convLocalId)
             if (found == null && fromMe) {
-                found = firstString(db, "SELECT id FROM messages WHERE client_id=?", clientId)
+                found = firstString(db, "SELECT id FROM messages WHERE client_id=? AND conversation_id=?", clientId, convLocalId)
             }
 
             if (found != null) {
@@ -397,13 +419,13 @@ class LocalChatRepository(
     private suspend fun updateConversation(id: String, fill: ContentValues.() -> Unit) {
         withContext(Dispatchers.IO) {
             val cv = ContentValues().apply(fill)
-            helper.writableDatabase.update("conversations", cv, "id=?", arrayOf(id))
+            helper.writableDatabase.update("conversations", cv, "id=? AND owner_scope=?", arrayOf(id, currentScope()))
             bump()
         }
     }
 
-    private fun firstString(db: SQLiteDatabase, sql: String, arg: String): String? =
-        db.rawQuery(sql, arrayOf(arg)).use { c -> if (c.moveToFirst()) c.getString(0) else null }
+    private fun firstString(db: SQLiteDatabase, sql: String, vararg args: String): String? =
+        db.rawQuery(sql, args).use { c -> if (c.moveToFirst()) c.getString(0) else null }
 
     private fun insertConversation(db: SQLiteDatabase, id: String, title: String, kind: String) {
         val now = System.currentTimeMillis()
@@ -413,6 +435,7 @@ class LocalChatRepository(
             put("kind", kind)
             put("last_message_at", now)
             put("created_at", now)
+            put("owner_scope", currentScope())
         }
         db.insertOrThrow("conversations", null, cv)
     }
@@ -468,13 +491,17 @@ class LocalChatRepository(
         }
     }
 
-    private fun findConversation(db: SQLiteDatabase, id: String): Conversation? =
-        db.rawQuery("SELECT $CONV_COLUMNS FROM conversations WHERE id=?", arrayOf(id)).use { c ->
+    private fun findConversation(db: SQLiteDatabase, id: String, scope: String): Conversation? =
+        db.rawQuery("SELECT $CONV_COLUMNS FROM conversations WHERE id=? AND owner_scope=?", arrayOf(id, scope)).use { c ->
             if (c.moveToFirst()) readConversation(c) else null
         }
 
     private fun findMessage(db: SQLiteDatabase, id: String): Message? =
-        db.rawQuery("SELECT $MSG_COLUMNS FROM messages WHERE id=?", arrayOf(id)).use { c ->
+        db.rawQuery(
+            "SELECT $MSG_COLUMNS FROM messages WHERE id=? " +
+                "AND conversation_id IN (SELECT id FROM conversations WHERE owner_scope=?)",
+            arrayOf(id, currentScope()),
+        ).use { c ->
             if (c.moveToFirst()) readMessage(c) else null
         }
 
@@ -516,6 +543,8 @@ class LocalChatRepository(
     )
 
     private companion object {
+        const val DEVICE_SCOPE = "device"
+        const val LEGACY_UNCLAIMED_SCOPE = "legacy-unclaimed"
         const val CONV_COLUMNS =
             "id,title,kind,pinned,archived,muted_until,ttl_seconds,last_message_at,last_preview,unread,draft," +
                 "remote_id,peer_username,status,requested_by_me"
