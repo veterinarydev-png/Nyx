@@ -136,9 +136,27 @@ class AppContainer(app: Context) {
     /** Emergency button: wipes messages, profile, PIN and settings, then returns to the first screen. */
     suspend fun emergencyWipe() {
         sync.withSessionChange {
-            chats.wipe()
-            prefs.clearAll()
-            session.reset()
+            try {
+                val token = prefs.authToken
+                if (token != null) {
+                    api.call(
+                        "POST",
+                        "/v1/logout",
+                        JSONObject().put("device_token", currentPushToken.orEmpty()),
+                    )
+                }
+            } catch (_: Exception) {
+                // The local emergency wipe must still complete while offline.
+            } finally {
+                try {
+                    chats.wipe()
+                } finally {
+                    prefs.clearAll()
+                    currentPushToken = null
+                    lastRegisteredPushToken = null
+                    session.reset()
+                }
+            }
         }
     }
 }
