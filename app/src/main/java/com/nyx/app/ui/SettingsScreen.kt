@@ -108,13 +108,13 @@ fun SettingsScreen(
             SwitchRow(R.string.show_online, prefs.showOnline) { prefs.setShowOnline(it) }
             SwitchRow(R.string.read_receipts, prefs.readReceipts) { prefs.setReadReceipts(it) }
             SwitchRow(R.string.ghost_mode, prefs.ghostMode) { prefs.setGhostMode(it) }
-            SwitchRow(R.string.hide_notification_content, prefs.hideNotificationContent) {
-                prefs.setHideNotificationContent(it)
-            }
             HorizontalDivider()
 
             // ---- notifications ----
             SectionTitle(R.string.notifications)
+            SwitchRow(R.string.hide_notification_content, prefs.hideNotificationContent) {
+                prefs.setHideNotificationContent(it)
+            }
             Text(
                 text = "لتحديد محادثة أو مجموعة كـ VIP أو كتم إشعاراتها، اضغط عليها ضغطة مطوّلة أو افتح قائمة ⋮. الأولوية والكتم يخصّان حسابك على هذا الجهاز فقط.",
                 style = MaterialTheme.typography.bodySmall,
