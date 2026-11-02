@@ -48,7 +48,11 @@ import com.nyx.app.security.PinHasher
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
+fun SettingsScreen(
+    container: AppContainer,
+    onBack: () -> Unit,
+    onNavigateMain: (String) -> Unit = {},
+) {
     val prefs = container.prefs
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -63,6 +67,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
 
     Scaffold(
         topBar = { NyxTopBar(title = stringResource(R.string.settings), onBack = onBack) },
+        bottomBar = { NyxBottomBar("settings", onNavigateMain) },
     ) { inner ->
         Column(
             modifier = Modifier
@@ -103,9 +108,18 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
             SwitchRow(R.string.show_online, prefs.showOnline) { prefs.setShowOnline(it) }
             SwitchRow(R.string.read_receipts, prefs.readReceipts) { prefs.setReadReceipts(it) }
             SwitchRow(R.string.ghost_mode, prefs.ghostMode) { prefs.setGhostMode(it) }
+            HorizontalDivider()
+
+            // ---- notifications ----
+            SectionTitle(R.string.notifications)
             SwitchRow(R.string.hide_notification_content, prefs.hideNotificationContent) {
                 prefs.setHideNotificationContent(it)
             }
+            Text(
+                text = "لتحديد محادثة أو مجموعة كـ VIP أو كتم إشعاراتها، اضغط عليها ضغطة مطوّلة أو افتح قائمة ⋮. الأولوية والكتم يخصّان حسابك على هذا الجهاز فقط.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             HorizontalDivider()
 
             // ---- security ----

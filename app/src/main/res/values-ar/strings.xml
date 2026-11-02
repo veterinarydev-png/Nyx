@@ -30,7 +30,7 @@
     <string name="archived_count">المحادثات المؤرشفة (%1$d)</string>
     <string name="no_chats">لا توجد محادثات هنا بعد</string>
     <string name="new_chat">محادثة جديدة</string>
-    <string name="new_chat_needs_server">للتحدث مع الآخرين اتصل بسيرفر أولًا: الإعدادات &gt; السيرفر. يمكنك الآن استخدام الرسائل المحفوظة.</string>
+    <string name="new_chat_needs_server">سجّل الدخول إلى حسابك لبدء محادثة مع الآخرين. تقدر تستخدم الرسائل المحفوظة على هذا الجهاز.</string>
     <string name="add_demo_chat">إضافة محادثة تجريبية (للتطوير)</string>
     <string name="pin_chat">تثبيت</string>
     <string name="unpin">إلغاء التثبيت</string>
@@ -38,7 +38,9 @@
     <string name="unarchive">إلغاء الأرشفة</string>
     <string name="mute">كتم الإشعارات</string>
     <string name="unmute">إلغاء الكتم</string>
+    <string name="mute_1h">ساعة واحدة</string>
     <string name="mute_8h">8 ساعات</string>
+    <string name="mute_24h">24 ساعة</string>
     <string name="mute_week">أسبوع</string>
     <string name="mute_forever">دائمًا</string>
     <string name="disappearing_messages">الرسائل المؤقتة</string>
@@ -70,7 +72,8 @@
     <string name="theme_light">فاتح</string>
     <string name="theme_dark">داكن</string>
     <string name="privacy">الخصوصية</string>
-    <string name="privacy_note">هذه الخيارات تُحفظ الآن وتبدأ في العمل عند ربط سيرفر.</string>
+    <string name="notifications">الإشعارات</string>
+    <string name="privacy_note">تُحفظ اختياراتك على هذا الجهاز وتُطبّق على حسابك عند توفر اتصال.</string>
     <string name="show_last_seen">إظهار آخر ظهور</string>
     <string name="show_online">إظهار حالة الاتصال</string>
     <string name="read_receipts">إشعارات القراءة</string>
@@ -91,8 +94,8 @@
     <string name="wipe_now">امسح الآن</string>
     <string name="about">حول التطبيق</string>
     <string name="version_label">الإصدار %1$s</string>
-    <string name="no_connection">لا يوجد اتصال بالسيرفر</string>
-    <string name="server_reply_invalid">رد غير متوقع من السيرفر</string>
+    <string name="no_connection">لا يوجد اتصال حاليًا؛ ستتم إعادة المحاولة تلقائيًا.</string>
+    <string name="server_reply_invalid">تعذّر إكمال الطلب. حاول مرة أخرى.</string>
     <string name="new_chat_online">اكتب اسم المستخدم بالظبط. يجب أن يقبل الطرف الآخر طلبك قبل بدء المحادثة.</string>
     <string name="send_request">إرسال الطلب</string>
     <string name="waiting_acceptance">في انتظار القبول</string>
@@ -107,10 +110,10 @@
     <string name="screen_protection">حماية الشاشة</string>
     <string name="screen_protection_always_on">مفعّلة دائمًا</string>
     <string name="screen_protection_desc">Nyx يحمي محتواه من لقطات الشاشة وتسجيل/مشاركة الشاشة على الأجهزة المدعومة، ويظهر كبطاقة سوداء في التطبيقات الأخيرة. عند تقسيم الشاشة يظل جزء Nyx محميًا حتى لو كان التطبيق الآخر يسمح بالتصوير.</string>
-    <string name="server">السيرفر</string>
-    <string name="server_desc">اتصل بسيرفر Nyx للتحدث مع الآخرين. حسابك يستخدم اسم المستخدم الخاص بملفك الشخصي.</string>
-    <string name="server_url">عنوان السيرفر (https://...)</string>
-    <string name="server_url_invalid">اكتب عنوانًا صحيحًا يبدأ بـ https://</string>
+    <string name="server">الاتصال</string>
+    <string name="server_desc">سجّل الدخول بحسابك للتواصل مع الآخرين باستخدام اسم المستخدم الخاص بملفك الشخصي.</string>
+    <string name="server_url">إعداد الاتصال</string>
+    <string name="server_url_invalid">تعذّر التحقق من إعداد الاتصال. حاول مرة أخرى.</string>
     <string name="create_account">إنشاء حساب</string>
     <string name="log_in">تسجيل الدخول</string>
     <string name="disconnect">قطع الاتصال</string>
@@ -121,6 +124,6 @@
     <string name="sync_now">مزامنة الآن</string>
     <string name="sync_ok">تمت المزامنة</string>
     <string name="sync_offline">لا يوجد اتصال: ستتم إعادة المحاولة تلقائيًا</string>
-    <string name="sync_error">مشكلة في السيرفر: ستتم إعادة المحاولة</string>
+    <string name="sync_error">تعذّرت المزامنة مؤقتًا؛ ستتم إعادة المحاولة.</string>
     <string name="sync_idle">في انتظار المزامنة</string>
 </resources>

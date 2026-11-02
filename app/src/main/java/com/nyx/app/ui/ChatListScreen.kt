@@ -3,6 +3,8 @@ package com.nyx.app.ui
 import android.widget.Toast
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -48,6 +51,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -130,6 +134,14 @@ fun ChatListScreen(
     val archivedCount = all.count { it.archived }
 
     Scaffold(
+        bottomBar = {
+            NyxBottomBar("chats") { destination ->
+                when (destination) {
+                    "groups" -> onOpenFeatures()
+                    "settings" -> onOpenSettings()
+                }
+            }
+        },
         topBar = {
             NyxTopBar(
                 title = stringResource(if (showArchived) R.string.archived else R.string.app_name),
@@ -141,9 +153,6 @@ fun ChatListScreen(
                     }) {
                         Icon(Icons.Filled.Search, contentDescription = stringResource(R.string.search))
                     }
-                    IconButton(onClick = onOpenSettings) {
-                        Icon(Icons.Filled.Settings, contentDescription = stringResource(R.string.settings))
-                    }
                 },
             )
         },
@@ -154,35 +163,39 @@ fun ChatListScreen(
         },
     ) { inner ->
         Column(modifier = Modifier.fillMaxSize().padding(inner)) {
-            TextButton(onClick = onOpenFeatures, modifier = Modifier.padding(horizontal = 8.dp)) {
-                Text("المجموعات والبلاغات والإدارة")
-            }
             if (container.prefs.loggedIn) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
                     Text("الاستوريز", style = MaterialTheme.typography.titleSmall)
                     Row(
                         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        TextButton(onClick = { storyBody = ""; showCreateStory = true }) {
-                            Text("+ قصتك")
-                        }
+                        StoryBubble(
+                            label = "قصتك",
+                            initial = "+",
+                            isMine = true,
+                            onClick = { storyBody = ""; showCreateStory = true },
+                        )
                         stories.forEach { story ->
-                            TextButton(onClick = { readingStory = story }) {
-                                Column {
-                                    Text(story.optString("display_name", story.optString("username")))
-                                    Text(
-                                        story.optString("body").take(24),
-                                        style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1,
-                                    )
-                                }
+                            val label = story.optString("display_name", story.optString("username")).ifBlank {
+                                story.optString("username")
                             }
+                            StoryBubble(
+                                label = label,
+                                initial = label.take(1).uppercase().ifBlank { "N" },
+                                isMine = story.optInt("is_mine") == 1,
+                                onClick = { readingStory = story },
+                            )
                         }
                     }
                 }
                 HorizontalDivider()
             }
+            Text(
+                "المحادثات",
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            )
             if (searching) {
                 OutlinedTextField(
                     value = query,
@@ -274,7 +287,9 @@ fun ChatListScreen(
         OptionsDialog(
             title = stringResource(R.string.mute),
             options = listOf(
+                R.string.mute_1h to HOUR_MS,
                 R.string.mute_8h to 8L * HOUR_MS,
+                R.string.mute_24h to 24L * HOUR_MS,
                 R.string.mute_week to 7L * 24L * HOUR_MS,
                 R.string.mute_forever to Rules.MUTE_FOREVER,
                 R.string.unmute to 0L,
@@ -336,7 +351,7 @@ fun ChatListScreen(
                         storyBody = ""
                         showCreateStory = false
                         loadStories()
-                    } catch (e: Exception) { Toast.makeText(context, e.message ?: "تعذر نشر القصة", Toast.LENGTH_LONG).show() }
+                    } catch (e: Exception) { Toast.makeText(context, userFacingError(e), Toast.LENGTH_LONG).show() }
                 } }, enabled = storyBody.isNotBlank()) { Text("نشر") }
             },
             dismissButton = { TextButton(onClick = { showCreateStory = false }) { Text("إلغاء") } },
@@ -355,7 +370,7 @@ fun ChatListScreen(
                             container.api.call("DELETE", "/v1/stories/${story.optString("id")}")
                             readingStory = null
                             loadStories()
-                        } catch (e: Exception) { Toast.makeText(context, e.message ?: "تعذر حذف القصة", Toast.LENGTH_LONG).show() }
+                        } catch (e: Exception) { Toast.makeText(context, userFacingError(e), Toast.LENGTH_LONG).show() }
                     } }) { Text("حذف القصة") }
                 }
             },
@@ -494,5 +509,59 @@ private fun ConversationRow(
                 }
             }
         }
+    }
+}
+
+
+@Composable
+private fun StoryBubble(
+    label: String,
+    initial: String,
+    isMine: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.width(68.dp).clickable(onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(62.dp)
+                .border(
+                    2.dp,
+                    Brush.sweepGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primary,
+                            MaterialTheme.colorScheme.secondary,
+                            MaterialTheme.colorScheme.primary,
+                        ),
+                    ),
+                    CircleShape,
+                )
+                .padding(4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Surface(
+                modifier = Modifier.fillMaxSize(),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.primaryContainer,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Text(
+                        initial,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+        }
+        Text(
+            label,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

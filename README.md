@@ -2,8 +2,8 @@
 
 منصة Android مزدوجة تجمع بين **Nyx Messenger** و**Nyx Parental Control / Family** في تطبيق واحد، لخدمة مستخدمي المراسلة والأسر/الأوصياء. (`com.nyx.app`). الـ zip ده فيه: الملفات المرجعية + تطبيق شغال **على الجهاز بدون سيرفر** + خط البناء على GitHub Actions.
 
-> قرار 2026-11-02: من غير Supabase. السيرفر الحالي Cloudflare Worker + D1 في مجلد `server/`، والتطبيق بيشتغل محليًا أو متصل بالسيرفر. الميزات الجماعية والوسائط والإشعارات والإدارة تحتاج نشر السيرفر وإعداد R2/Firebase كما هو موضح في المستندات. تفاصيل ما اتبنى وما لم يُبنَ: `docs/04-feature-coverage.md`، وقرارات الأمن والإدارة والإشراف الأبوي: `docs/05-security-and-admin-decisions.md`.
-> تحديث النشر 2026-11-02: تم نشر Worker باسم `nyx-server` على `https://nyx-server.nyxapp.workers.dev` وربطه بقاعدة D1 المستقلة `nyx-db` (Region EEUR)، وتم تطبيق الـ8 migrations والتحقق من سجلّها. التطبيق يملأ عنوان السيرفر تلقائيًا في شاشة الإعدادات. R2 وFirebase/FCM مؤجلان عمدًا؛ بقية API تعمل مع تعطيل الوسائط والإشعارات الفورية لحين التهيئة. مشروعات Supabase الأخرى ليست جزءًا من Nyx.
+> الحالة الحالية 2026-11-02: من غير Supabase. Worker الخاص بـ Nyx منشور ومربوط بقاعدة D1 مستقلة، وتم تطبيق 9 migrations. الميزات الأساسية للشات والمجموعات وStories والبلاغات والإدارة موجودة في الكود. R2 وFirebase/FCM ما زالا يحتاجان إعدادًا خارجيًا قبل تفعيل المرفقات وPush الحقيقي. الإشراف الأسري الأساسي متاح، لكن بث الكاميرا/المايك يظل مقفولًا حتى إعداد TURN ومراقبة الاستهلاك واختبارات الموافقة. تفاصيل التغطية: `docs/04-feature-coverage.md`، وقرارات الأمان: `docs/05-security-and-admin-decisions.md`.
+> تحديث النشر 2026-11-02: تم نشر Worker باسم `nyx-server` وربطه بقاعدة D1 المستقلة `nyx-db` (Region EEUR)، وتم تطبيق 9 migrations والتحقق من سجلّها. عنوان الخدمة وبيانات البنية التحتية إعداد داخلي للتطبيق، ولا تظهر للمستخدم العادي. R2 وFirebase/FCM ما زالا معطلين لحين تهيئة الخدمات. مشروعات Supabase الأخرى ليست جزءًا من Nyx.
 
 ## اللي في الـ zip
 
@@ -15,6 +15,7 @@
 | `docs/04-feature-coverage.md` | خريطة بند بند: إيه اتبنى وإيه ناقص ولماذا |
 | `docs/05-security-and-admin-decisions.md` | حدود تسجيل الدخول والجلسات وأدوار Super Admin/Admin والإشراف الأبوي الجديد |
 | `docs/06-major-features-implementation.md` | ما نُفذ في المجموعات والوسائط والبلاغات والإدارة والإشعارات ومتطلبات التشغيل |
+| `docs/13-mobile-redesign-and-navigation.md` | تصميم Nyx الجديد، خريطة الشاشات، التنقل والإجراءات السياقية وروابط Figma/Canva |
 | `app/` | تطبيق Kotlin + Compose + Material 3: موافقة الشروط (مؤقتة) ← ملف شخصي ← قفل PIN/بصمة ← قائمة محادثات + شات (رسائل محفوظة) + إعدادات + مسح طارئ، مع حماية شاشة إلزامية وعربي/إنجليزي RTL |
 | `gradle/libs.versions.toml` | كل الإصدارات في مكان واحد |
 | `.github/workflows/android.yml` | بناء APK تجريبي (debug) + اختبارات الوحدة مع كل push |
@@ -59,12 +60,20 @@ Nyx منتج بمسارين مستقلين داخل تطبيق واحد: مرا�
 
 تمت إضافة أساس المجموعات وإدارة الأعضاء والرسائل والمرفقات والبلاغات ولوحة Admin/Super Admin وFCM. راجع `docs/06-major-features-implementation.md` لإعداد Cloudflare R2 وFirebase. الإشراف الأبوي يبقى مقفولًا حتى اعتماد الفريق القانوني.
 
-## الاتصال بالسيرفر
+## بدء المحادثة
 
-1. عنوان السيرفر الحالي مضبوط تلقائيًا: `https://nyx-server.nyxapp.workers.dev`.
-2. في التطبيق: الإعدادات ← السيرفر ← تأكد من العنوان ← إنشاء حساب (كلمة مرور 8 أحرف على الأقل). يمكن تغييره يدويًا عند الحاجة.
-3. على جهاز تاني اعمل نفس الشيء بـ username مختلف، وبعدين زرار "+" ← اكتب username الطرف التاني ← إرسال الطلب.
-4. الطرف التاني يقبل من أعلى المحادثة، وبعدها ابدأوا الشات.
+1. أنشئ حسابًا من ملفك الشخصي أو سجّل الدخول.
+2. افتح الدردشات واضغط زر (+)، ثم أدخل اسم المستخدم للطرف الآخر وأرسل طلب المحادثة.
+3. بعد قبول الطرف الآخر للطلب، افتح المحادثة وابدأ المراسلة.
+
+عنوان الخدمة وإعدادات الاتصال داخلية ولا تحتاج إلى إدخالها أو تعديلها من واجهة المستخدم.
+
+## التصميم الجديد
+
+- التصميم القابل للتحرير: Figma، موثق في `docs/13-mobile-redesign-and-navigation.md`.
+- العرض البصري: Canva، في المستند نفسه.
+- التنقل الأساسي: الدردشات (وفيها Stories)، المجموعات، الإعدادات.
+- قائمة المجموعة تفتح من الضغط المطوّل أو ⋮، وتتضمن التثبيت والمفضلة وVIP والكتم المؤقت/الدائم والإبلاغ.
 
 ## ملاحظات
 
@@ -78,12 +87,12 @@ Nyx منتج بمسارين مستقلين داخل تطبيق واحد: مرا�
 - Implemented large features and required external setup: `docs/06-major-features-implementation.md`
 - Local verification, deployment setup and acceptance tests: `docs/07-qa-and-handoff.md`
 
-The Worker is deployed at `https://nyx-server.nyxapp.workers.dev` and is bound to the Nyx D1 database. All eight D1 migrations are applied. R2 media storage and Firebase/FCM remain intentionally deferred. Parental supervision remains disabled on the Worker until legal approval. Device-to-device acceptance testing is still required.
+The Worker is deployed at `https://nyx-server.nyxapp.workers.dev` and is bound to the dedicated Nyx D1 database. All nine D1 migrations are applied. R2 media storage and Firebase/FCM remain unconfigured, so attachment uploads and real push delivery are not active. Basic Family linking is enabled; live camera/microphone remains disabled until TURN credentials, the free-tier usage guard and device-consent tests are complete. Device-to-device acceptance testing is still required.
 
 
 ## Parental live camera/microphone (disabled pending legal approval)
 
-See [`docs/08-parental-live-media.md` و`docs/09-product-positioning.md`](docs/08-parental-live-media.md). The live flow requires the child to accept on their own device, grant Android camera/microphone permissions, and explicitly start the foreground session. Both `PARENTAL_FEATURE_ENABLED` and `PARENTAL_LIVE_MEDIA_ENABLED` remain `false` by default. A configured TURN relay is required; there is no remote or hidden sensor activation.
+See [`docs/08-parental-live-media.md` و`docs/09-product-positioning.md`](docs/08-parental-live-media.md). Family linking is enabled on the current Worker, but live camera/microphone remains disabled (`PARENTAL_LIVE_MEDIA_ENABLED=false`) until Cloudflare TURN keys and monthly usage analytics are configured and verified. The live flow still requires acceptance on the child's own device, Android runtime permissions, and explicit foreground start; there is no remote or hidden sensor activation. TURN usage stops at the 850 GB safety threshold, with 15-minute credentials renewed every 5 minutes during an active session.
 
 
 ## تحديث جلسة الإشراف المباشر

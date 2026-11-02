@@ -87,26 +87,9 @@ class ParentLiveRtcEngine(
             }
         }
         initializeFactory()
-        val iceConfig = api.call("GET", "/v1/parent-live/ice-config")
-        val serversJson = iceConfig.optJSONArray("ice_servers") ?: JSONArray()
-        val servers = mutableListOf<PeerConnection.IceServer>()
-        for (i in 0 until serversJson.length()) {
-            val item = serversJson.getJSONObject(i)
-            val urls = item.optJSONArray("urls") ?: JSONArray()
-            for (j in 0 until urls.length()) {
-                val builder = PeerConnection.IceServer.builder(urls.getString(j))
-                builder.setUsername(item.optString("username"))
-                builder.setPassword(item.optString("credential"))
-                servers.add(builder.createIceServer())
-            }
-        }
-        if (servers.isEmpty()) error("خادم TURN غير مضبوط؛ لا يمكن بدء بث آمن")
-        val config = PeerConnection.RTCConfiguration(servers).apply {
-            iceTransportsType = PeerConnection.IceTransportsType.RELAY
-            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
-            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
-        }
-        peer = factory?.createPeerConnection(config, observer()) ?: error("تعذر إنشاء اتصال WebRTC")
+        val servers = fetchTurnIceServers()
+        peer = factory?.createPeerConnection(rtcConfiguration(servers), observer())
+            ?: error("تعذر إنشاء اتصال آمن")
 
         if (childSide) {
             addChildMedia()
@@ -129,6 +112,58 @@ class ParentLiveRtcEngine(
         // only after a device disconnects; the local watchdog also stops capture after prolonged
         // signalling loss so the camera/microphone are never left running without a live peer.
         scope.launch { pollSignals() }
+        scope.launch { refreshTurnCredentials() }
+    }
+
+    private suspend fun fetchTurnIceServers(): List<PeerConnection.IceServer> {
+        val response = api.call("GET", "/v1/parent-live/ice-config")
+        val serversJson = response.optJSONArray("ice_servers") ?: JSONArray()
+        val servers = mutableListOf<PeerConnection.IceServer>()
+        for (i in 0 until serversJson.length()) {
+            val item = serversJson.getJSONObject(i)
+            val urls = item.optJSONArray("urls") ?: JSONArray()
+            for (j in 0 until urls.length()) {
+                val builder = PeerConnection.IceServer.builder(urls.getString(j))
+                builder.setUsername(item.optString("username"))
+                builder.setPassword(item.optString("credential"))
+                servers.add(builder.createIceServer())
+            }
+        }
+        if (servers.isEmpty()) error("البث المباشر غير متاح حاليًا.")
+        return servers
+    }
+
+    private fun rtcConfiguration(
+        servers: List<PeerConnection.IceServer>,
+    ): PeerConnection.RTCConfiguration =
+        PeerConnection.RTCConfiguration(servers).apply {
+            iceTransportsType = PeerConnection.IceTransportsType.RELAY
+            sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
+            continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY
+        }
+
+    /**
+     * Credentials are deliberately short-lived. Refreshing them keeps long sessions available
+     * while forcing every active session to re-check the monthly free-tier guard. If usage is
+     * stopped or usage cannot be verified, the local camera/microphone are ended immediately.
+     */
+    private suspend fun refreshTurnCredentials() {
+        while (scope.coroutineContext.isActive && !closed.get()) {
+            delay(TURN_CREDENTIAL_REFRESH_INTERVAL_MS)
+            if (closed.get()) return
+            try {
+                val servers = fetchTurnIceServers()
+                val connection = peer ?: return
+                val updated = connection.setConfiguration(rtcConfiguration(servers))
+                if (!updated) error("تعذر تجديد إعدادات الاتصال")
+            } catch (_: Exception) {
+                if (!closed.get()) {
+                    _status.value = "تم إيقاف الجلسة لحماية حد الاستخدام أو تعذر تجديد الاتصال الآمن."
+                    end()
+                }
+                return
+            }
+        }
     }
 
     private fun initializeFactory() {
@@ -373,6 +408,7 @@ class ParentLiveRtcEngine(
     }
 
     companion object {
+        private const val TURN_CREDENTIAL_REFRESH_INTERVAL_MS = 5L * 60L * 1000L
         private val FACTORY_LOCK = Any()
         private val initialized = AtomicBoolean(false)
     }

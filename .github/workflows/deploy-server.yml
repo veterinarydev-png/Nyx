@@ -23,6 +23,9 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       NYX_FCM_SERVICE_ACCOUNT_JSON: ${{ secrets.NYX_FCM_SERVICE_ACCOUNT_JSON }}
       NYX_SUPER_ADMIN_BOOTSTRAP_SECRET: ${{ secrets.NYX_SUPER_ADMIN_BOOTSTRAP_SECRET }}
+      NYX_TURN_KEY_ID: ${{ secrets.PARENTAL_TURN_KEY_ID }}
+      NYX_TURN_API_TOKEN: ${{ secrets.PARENTAL_TURN_API_TOKEN }}
+      NYX_TURN_ANALYTICS_TOKEN: ${{ secrets.PARENTAL_TURN_ANALYTICS_TOKEN }}
       NYX_ENABLE_R2: ${{ vars.NYX_ENABLE_R2 }}
     steps:
       - uses: actions/checkout@v4
@@ -68,6 +71,21 @@ jobs:
           fi
           if [ -n "$NYX_SUPER_ADMIN_BOOTSTRAP_SECRET" ]; then
             printf '%s' "$NYX_SUPER_ADMIN_BOOTSTRAP_SECRET" | npx wrangler secret put SUPER_ADMIN_BOOTSTRAP_SECRET
+          fi
+
+      - name: Configure TURN free-tier safety secrets (optional)
+        run: |
+          if [ -n "$NYX_TURN_KEY_ID" ] || [ -n "$NYX_TURN_API_TOKEN" ] || [ -n "$NYX_TURN_ANALYTICS_TOKEN" ]; then
+            test -n "$NYX_TURN_KEY_ID" || { echo "::error::Missing GitHub secret PARENTAL_TURN_KEY_ID"; exit 1; }
+            test -n "$NYX_TURN_API_TOKEN" || { echo "::error::Missing GitHub secret PARENTAL_TURN_API_TOKEN"; exit 1; }
+            test -n "$NYX_TURN_ANALYTICS_TOKEN" || { echo "::error::Missing GitHub secret PARENTAL_TURN_ANALYTICS_TOKEN"; exit 1; }
+            # The account identifier is used only by the Worker's private analytics query.
+            printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | npx wrangler secret put NYX_CLOUDFLARE_ACCOUNT_ID
+            printf '%s' "$NYX_TURN_KEY_ID" | npx wrangler secret put PARENTAL_TURN_KEY_ID
+            printf '%s' "$NYX_TURN_API_TOKEN" | npx wrangler secret put PARENTAL_TURN_API_TOKEN
+            printf '%s' "$NYX_TURN_ANALYTICS_TOKEN" | npx wrangler secret put PARENTAL_TURN_ANALYTICS_TOKEN
+          else
+            echo "TURN is not configured; live media remains disabled."
           fi
 
       - name: Deploy

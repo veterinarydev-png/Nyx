@@ -1,46 +1,102 @@
 # Nyx — حالة ربط الخدمات الخارجية
 
-**آخر مراجعة:** 2 نوفمبر 2026
+**آخر مراجعة:** 2 نوفمبر 2026  
+**المستودع:** veterinarydev-png/Nyx  
+**فرع تطوير التصميم:** redesign/nyx-mobile-ux  
+**طلب الدمج:** https://github.com/veterinarydev-png/Nyx/pull/1
 
-## Cloudflare
+> هذه الصفحة هي الحالة الحالية. أي ملاحظة قديمة في سجلات التحضير أو الرفع الأولي تفيد أن GitHub غير متصل أو أن Worker/D1 غير منشورين أصبحت تاريخية ولا تصف الوضع الحالي.
 
-- الاتصال بالحساب نجح.
-- تم إنشاء D1 database مستقلة باسم `nyx-db`.
-- Database ID: `095c7a1f-90f3-408c-a1c2-807b07f95a1f`.
-- Region الذي اختاره Cloudflare: `EEUR`.
-- لا توجد Workers scripts منشورة في الحساب وقت الفحص.
-- R2 غير مفعّل على الحساب؛ محاولة قراءة قائمة R2 رجعت `Please enable R2 through the Cloudflare Dashboard`.
-- لم تُطبق migrations على D1 بعد، ولم يُنشر Worker؛ لذلك لا يوجد عنوان API نهائي يمكن إدخاله في Android الآن.
+## Cloudflare Worker وD1
+
+- الحساب المتصل: Nyx Cloudflare account.
+- Worker: nyx-server، منشور على https://nyx-server.nyxapp.workers.dev.
+- D1: nyx-db، binding اسمه DB، قاعدة مستقلة عن أي مشروع آخر.
+- migrations المطبقة: 0001 حتى 0009، وتم التحقق من سجل الترحيلات باستعلام SQL مباشر.
+- PARENTAL_FEATURE_ENABLED=true على Worker الحالي.
+- PARENTAL_LIVE_MEDIA_ENABLED=false على Worker الحالي؛ بث الكاميرا/الميكروفون يظل مغلقًا.
+
+## TURN — قاطع الاستخدام المجاني
+
+المصادر الرسمية:
+- Cloudflare Realtime pricing: https://developers.cloudflare.com/realtime/sfu/platform/pricing/ — أول 1,000 GB شهريًا مجانية، والرصيد مشترك بين TURN وSFU.
+- TURN credential generation: https://developers.cloudflare.com/realtime/turn/generate-credentials/ — بيانات اعتماد قصيرة العمر قابلة للتجديد أثناء جلسة WebRTC.
+- TURN FAQ: https://developers.cloudflare.com/realtime/turn/faq/ — أقصى مدة بيانات اعتماد TURN هي 48 ساعة.
+
+التنفيذ الموجود في فرع PR:
+- حد إيقاف Nyx الافتراضي 850,000,000,000 bytes (850 GB)، أي هامش 150 GB قبل حد Realtime المجاني.
+- لا يمكن لمتغير بيئة رفع الحد فوق 850 GB؛ يمكنه خفض الحد فقط.
+- جميع أجهزة Nyx تستخدم customIdentifier=nyx حتى يجمع الاستعلام استهلاك المنتج في مجموعة واحدة بدل قراءة مجموعة مستخدم واحدة فقط.
+- فحص الاستهلاك كل دقيقتين. إذا تعذر التحقق، يمنع Worker إصدار أو تجديد بيانات اتصال جديدة.
+- بيانات TURN صالحة 15 دقيقة، ويجددها كل جهاز نشط كل 5 دقائق عبر PeerConnection.setConfiguration.
+- إذا بلغ الاستهلاك الحد أو فشل التجديد، يغلق تطبيق Android جلسة البث محليًا ويوقف الكاميرا/الميكروفون.
+- هذه حماية تحفظية وليست ضمانًا محاسبيًا مطلقًا؛ تحليلات Cloudflare قد تتأخر أو تكون sampled، كما أن أي استعمال آخر لـ Realtime SFU/TURN في الحساب يستهلك الرصيد المشترك أيضًا.
+
+**حالة النشر:** هذه التحسينات موجودة في PR #1 ولم يتم نشرها على Worker الحالي بعد. يظل بث الكاميرا/الميكروفون معطلًا إلى أن تجهّز أسرار TURN ويتم اختبار الاستهلاك والتجديد من جهازين، ثم تفعيل الميزة بإجراء مقصود.
+
+الأسرار المطلوبة للـ Worker بعد إنشاء TURN key:
+- PARENTAL_TURN_KEY_ID
+- PARENTAL_TURN_API_TOKEN
+- PARENTAL_TURN_ANALYTICS_TOKEN
+- NYX_CLOUDFLARE_ACCOUNT_ID (يتم تمريره تلقائيًا من deploy workflow إذا كانت صلاحية الحساب متاحة)
+
+لا تضع هذه القيم في Git أو Android أو المحادثة.
+
+## R2 — تخزين المرفقات والوسائط
+
+- R2 غير مفعّل حاليًا على الحساب.
+- طلب قائمة R2 من Cloudflare رجع "Please enable R2 through the Cloudflare Dashboard".
+- لا يوجد binding باسم MEDIA_BUCKET على Worker الحالي.
+- لذلك رفع وتنزيل الوسائط غير جاهز في الإنتاج، ونقاط API الخاصة بالوسائط يجب أن تبقى مغلقة/ترد بعدم الإتاحة حتى تفعيل R2.
+
+خطوة مطلوبة من مالك الحساب: تفعيل R2 من Cloudflare Dashboard. بعدها استخدم GitHub Actions Variable باسم NYX_ENABLE_R2=true وصلاحية R2 Storage Edit في API Token، ثم شغّل Workflow النشر ليُنشئ bucket باسم nyx-media ويربط MEDIA_BUCKET.
+
+## Firebase / FCM
+
+- إعداد Firebase Android وWorker service account لم يتم بعد.
+- قنوات VIP المحلية والكتم حسب المحادثة/المجموعة موجودة في Android.
+- توصيل Push الحقيقي لا يزال معتمدًا على إعداد Firebase وFCM:
+  - NYX_FIREBASE_API_KEY
+  - NYX_FIREBASE_APP_ID
+  - NYX_FIREBASE_PROJECT_ID
+  - NYX_FIREBASE_SENDER_ID
+  - NYX_FCM_SERVICE_ACCOUNT_JSON
+- بدون هذه الأسرار لن تكون إشعارات Push الفعلية مضمونة؛ المزامنة الحالية تعتمد على polling.
+- لا يرسل Nyx نص الرسالة في Push payload؛ يستخدم payload للتوجيه ثم يجلب محتوى المحادثة بعد فتح التطبيق.
+
+راجع docs/12-firebase-setup-ar.md لإعداد Firebase من الهاتف.
+
+## GitHub
+
+- GitHub connection يعمل، والمستودع الخاص متاح عبر الموصل.
+- PR #1 يحتوي إعادة تصميم الواجهة، التنقل، Stories، إجراءات المجموعات، إخفاء التفاصيل التقنية، ومدد الكتم، بالإضافة إلى تصحيح قاطع TURN وتجديد بيانات الاعتماد.
+- main لا يحتوي هذه التحديثات حتى الآن؛ يجب اعتماد ودمج PR بعد نجاح جميع مهام CI.
 
 ## Supabase
 
-- اتصال Supabase نجح، والـ organization المتاحة على Free plan.
-- المشروع `aleef-platform` يحتوي schema خاصًا بإدارة عيادات بيطرية وملاك حيوانات ومواعيد وزيارات ورسائل عيادة؛ ليس Nyx.
-- المشروع `fanni-car` يحتوي schema خاصًا بحجوزات/خدمات سيارات؛ ليس Nyx.
-- لم يتم تعديل أي من المشروعين أو قراءة صفوف بيانات المستخدمين.
-- قرار Nyx الحالي هو Cloudflare Worker + D1 + R2، لذلك لا نستخدم Supabase كقاعدة ثانية لنفس البيانات. إنشاء مشروع Supabase جديد لـ Nyx سيعني تغييرًا معماريًا غير مطلوب حاليًا.
+- المشروعات المتاحة aleef-platform وfanni-car ليست Nyx.
+- لم يتم تعديلها أو استخدامها.
+- مكدس Nyx المعتمد هو Cloudflare Worker + D1، مع R2 وFirebase كخدمات خارجية اختيارية تحتاج الإعداد.
 
-## GitHub وFirebase
+## ما هو جاهز وما يحتاج إجراءً خارجيًا
 
-- GitHub connector لم يُرجع حسابًا مؤهلًا في آخر محاولة (`link_id must identify an eligible linked account`). لا يمكننا حتى الآن الوصول إلى repository Nyx أو تشغيل Actions من خلال الاتصال الحالي.
-- لا توجد أداة Firebase متصلة في الجلسة. يلزم إعداد Firebase project وAndroid app package `com.nyx.app` قبل تفعيل FCM.
+| البند | الحالة |
+|---|---|
+| Worker + D1 + 9 migrations | منشور ومتحقق |
+| حساب Super Admin الحالي | موجود بالفعل، ولم نغير بيانات دخوله |
+| واجهة Chats / Groups / Settings وStories | في PR #1، قيد CI |
+| Pin / Favorite / VIP / Mute / Group report | موجود في كود Android |
+| حد TURN 850GB + التجديد 15/5 دقائق | في PR #1؛ لم يُنشر على Worker |
+| R2 media storage | يحتاج تفعيل R2 من Dashboard |
+| Firebase/FCM | يحتاج Firebase project وأسرار |
+| Live camera/microphone | معطل حتى TURN secrets والاختبارات |
+| اختبار قبول على هاتفين حقيقيين | مطلوب |
+| Release APK موقّع | يحتاج مفاتيح توقيع محفوظة بأمان |
 
-## الخطوات المتبقية
+## خطوات النشر بعد اجتياز CI
 
-1. إعادة ربط GitHub بالحساب الذي يحتوي مستودع Nyx، ومنحه وصولًا للمستودع الصحيح.
-2. إضافة GitHub Actions Secrets: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`. صلاحيات التوكن: Workers Scripts Edit وD1 Edit.
-3. تشغيل `Deploy server (Cloudflare)` لتطبيق migrations على D1 ونشر Worker.
-4. لتفعيل المرفقات: تفعيل R2 من Cloudflare Dashboard، ثم إضافة `R2 Storage Edit` للتوكن وGitHub Actions Variable `NYX_ENABLE_R2=true`.
-5. إنشاء Firebase project وتسجيل Android app ثم إضافة FCM secrets قبل بناء APK مع الإشعارات.
-6. بعد النشر، نسخ Worker URL إلى إعدادات الخادم في Nyx أو ضبطه كقيمة افتراضية بعد تأكيد العنوان.
-
-**مهم:** إنشاء D1 تم بنجاح، لكنه فارغ حتى تشغيل migrations. لا توجد بيانات مستخدمين أو رسائل، ولم يتم نشر Worker أو APK.
-
-
-## حالة الاتصالات والتحضير للمستودع الجديد — 2 نوفمبر 2026
-
-- GitHub identity الظاهر في جلسة الربط: `veterinarydev-png`. بيانات GitHub المتاحة تسمح بمعرفة الحساب، لكن لا توجد GitHub App installations/مستودعات مُصرح بها حاليًا من خلال الموصل؛ لذلك لم يُنشأ مستودع أو يُرفع كود من خلال الموصل. يلزم إنشاء مستودع Private يدويًا أولًا ثم منح تكامل GitHub حق الوصول إليه.
-- Cloudflare account المتصل يملك حسابًا واحدًا، ومعرّفه `f50008a95f4a8c20baf8d9d62179b6f2`. قاعدة D1 المخصصة لـ Nyx منشأة بالفعل باسم `nyx-db` ومعرّف `095c7a1f-90f3-408c-a1c2-807b07f95a1f` في المنطقة `EEUR`. القاعدة تم التحقق من وجودها لكنها لا تحتوي جداول التطبيق بعد؛ المهاجرات ستُطبق من GitHub Actions.
-- R2 غير مُفعّل على الحساب حاليًا؛ لا تُنشئ أو تُربط Bucket قبل تفعيل R2 من لوحة Cloudflare. اترك `NYX_ENABLE_R2` غير مضبوط أو `false` حتى يفعّله المستخدم.
-- Supabase متصل لكن المشروعات المتاحة (`aleef-platform` و`fanni-car`) ليست Nyx. لا تستخدمها ولا تنشئ مشروع Supabase لـ Nyx في هذه المرحلة؛ المكدس المعتمد هو Cloudflare Worker + D1، وR2 اختياري للوسائط.
-- Firebase غير مربوط بعد. خدمة FCM اختيارية وبلا تكلفة على خطة Firebase Spark حسب صفحة التسعير الرسمية؛ يلزم إنشاء Firebase Project وتسجيل Android package `com.nyx.app` ثم إضافة أسرار GitHub وCloudflare الموضحة في `docs/12-firebase-setup-ar.md`.
+1. مراجعة نجاح Android Debug build واختبارات الوحدة وفحص السيرفر على PR #1.
+2. دمج PR #1 إلى main.
+3. تشغيل Workflow Deploy server (Cloudflare) يدويًا بعد التأكد من أسرار Cloudflare.
+4. لا تضبط PARENTAL_LIVE_MEDIA_ENABLED=true لمجرد أن الأسرار أضيفت؛ اختبر usage query والتجديد وإيقاف الجلسة على جهازين أولًا.
+5. فعّل R2 وFirebase فقط بعد إعداداتهما واختبارهما.

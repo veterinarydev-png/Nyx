@@ -2,14 +2,13 @@
 
 ## Status
 
-The consent-based live-session workflow is implemented in the Android client and Cloudflare Worker signaling API. It is **disabled by default** and must not be enabled until the legal team has approved the disclosure, consent language, age/guardian verification policy, and operating jurisdictions.
+The family-linking and consent workflow is enabled on the current Worker. Live camera/microphone sessions remain **disabled** until Cloudflare Realtime TURN credentials and the usage monitor are configured and verified.
 
-Both flags must be set explicitly after sign-off:
-
+Current Worker flags:
 - `PARENTAL_FEATURE_ENABLED=true`
-- `PARENTAL_LIVE_MEDIA_ENABLED=true`
+- `PARENTAL_LIVE_MEDIA_ENABLED=false`
 
-Both remain `false` in `server/wrangler.toml` in this handoff.
+Do not set the live-media flag to true until the TURN secrets, monthly analytics guard, two-device consent tests and applicable legal approvals have all been verified.
 
 ## Non-negotiable consent model
 
@@ -27,18 +26,20 @@ Both remain `false` in `server/wrangler.toml` in this handoff.
 
 - Media uses WebRTC DTLS-SRTP between the two endpoints.
 - ICE transport is forced to `RELAY`; direct host/server-reflexive peer connectivity is not allowed, to avoid revealing the child's public IP to the guardian.
-- The Worker generates short-lived coturn REST credentials using `PARENTAL_TURN_HOST` and `PARENTAL_TURN_SHARED_SECRET` (HMAC-SHA1, 12-minute credential lifetime).
-- Configure a production TURN service with UDP 3478 and TLS/TCP 5349 reachable from mobile networks. Store the shared secret as a Cloudflare Worker secret; never put it in Android code or Git.
-- Without TURN configuration, `/v1/parent-live/ice-config` intentionally returns 503 and no media session can start.
+- Media uses Cloudflare Realtime TURN. The long-lived TURN key and API token stay in Worker secrets; they are never placed in Android or Git.
+- The Worker issues 15-minute credentials with a single product-level `customIdentifier=nyx`. Both devices refresh the ICE configuration every 5 minutes with WebRTC `PeerConnection.setConfiguration`; this allows a session to continue without a fixed maximum duration while renewing authorization.
+- The Worker checks this product's current-month TURN egress through Cloudflare GraphQL Analytics. All Nyx TURN credentials use the same custom identifier so the query returns one product-level aggregate, rather than a single user's randomly selected group.
+- The default stop point is 850,000,000,000 bytes (850 decimal GB), below Cloudflare Realtime's 1,000 GB monthly free allowance. The environment override may lower this threshold but cannot raise it above 850 GB. The allowance is shared between TURN and SFU; Nyx currently uses TURN, not SFU.
+- Analytics are refreshed at most every two minutes. If the monitor cannot verify usage, the Worker refuses new credentials. If an active device cannot refresh credentials or the usage guard stops issuance, that device ends the live session immediately. This is a conservative stop mechanism, not an absolute billing guarantee; analytics sampling/latency and any other Realtime usage on the same account remain relevant.
+- Without the TURN credentials and analytics secret, `/v1/parent-live/ice-config` intentionally returns 503 and no media session can start.
 
-Suggested setup after TURN infrastructure is provisioned:
+Required Worker secrets:
+- `NYX_CLOUDFLARE_ACCOUNT_ID`
+- `PARENTAL_TURN_KEY_ID`
+- `PARENTAL_TURN_API_TOKEN`
+- `PARENTAL_TURN_ANALYTICS_TOKEN` (Account Analytics read permission)
 
-```sh
-npx wrangler secret put PARENTAL_TURN_HOST
-npx wrangler secret put PARENTAL_TURN_SHARED_SECRET
-```
-
-Then deploy the Worker with both feature flags still `false`. Confirm the legal approval and guardian-verification process before enabling either flag.
+After these secrets are configured, deploy the Worker while `PARENTAL_LIVE_MEDIA_ENABLED=false`, test the usage query and two-device credential refresh, and only then consider an explicit, reviewed feature-flag change.
 
 ## API flow
 
@@ -55,13 +56,14 @@ Server-side checks bind every operation to the guardian/child IDs in the verifie
 
 ## Build and test gates still required
 
-- Build Android in GitHub Actions; this workspace did not have Gradle or the project wrapper, so the Android compilation has not been verified here.
-- Deploy and test the D1 migration `0007_parental_live_supervision.sql`.
-- Provision and test TURN over UDP and TCP/TLS from at least two mobile networks.
-- Test on at least two real Android devices: accept, reject, deny camera, deny microphone, rotate app, switch app/background, lock screen, end from either side, request expiry, long-running session stability and disconnect/heartbeat expiry, and loss of network.
+- The Android Debug build, unit tests and Worker/migration checks run in GitHub Actions. They do not replace device acceptance tests.
+- The D1 migration chain through `0009_stories` is applied on the current Nyx database.
+- Provision and test Cloudflare Realtime TURN over mobile UDP/TLS networks only after the three TURN secrets are configured.
+- Confirm the usage analytics query returns the single `nyx` product group and that new credentials stop at 850 GB; simulate an analytics failure and confirm it blocks both new sessions and refreshes.
+- Test credential rotation on at least two real Android devices: run longer than 15 minutes, verify each client renews every 5 minutes, verify a denied renewal stops local capture, and verify neither participant can continue after the other side ends or disconnects.
+- Test accept, reject, deny camera, deny microphone, rotate app, switch app/background, lock screen, end from either side, request expiry, long-running session stability and loss of network.
 - Confirm Android 12+ native privacy indicators appear without an in-app duplicate; verify capture stops when the child ends the session, leaves Nyx, or loses signaling for 75 seconds, and the server expires the session after 90 seconds without either participant heartbeat.
-- Legal team must explicitly approve child/guardian disclosure and the live-media consent copy before either feature flag is switched on.
-
+- Live media remains disabled until the legal/consent requirements, TURN credentials, usage guard and two-device tests have been verified.
 
 ## Session duration and system indicators (updated 2 Nov 2026)
 

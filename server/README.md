@@ -37,10 +37,10 @@
 ### بث الكاميرا/المايك مع إيقاف وقائي قبل حد TURN المجاني
 
 - Worker يدعم Cloudflare Realtime TURN ويقيس إجمالي egress الشهري على مستوى الحساب عبر GraphQL Analytics.
-- يوجد قاطع وقائي عند `850000000000` bytes (850 GB) مقابل 1,000 GB مجانية شهريًا؛ عند بلوغه يتوقف إصدار جلسات وبيانات اتصال جديدة حتى الشهر التالي. يعيد الفحص كل دقيقتين، ويتوقف مغلقًا لو فشل فحص Analytics.
-- يلزم إنشاء TURN key من Cloudflare Realtime dashboard، ثم حفظ المعرف في Worker Secret `PARENTAL_TURN_KEY_ID`، والقيمة السرية للـ TURN key في `PARENTAL_TURN_API_TOKEN`، وAPI token منفصل بصلاحية Account Analytics في `PARENTAL_TURN_ANALYTICS_TOKEN`. لا ترسل القيم في المحادثة.
-- بعد إضافة الأسرار والتحقق منها فقط، غيّر `PARENTAL_LIVE_MEDIA_ENABLED` إلى `true`. حاليًا يظل `false` عمدًا.
-- مفاتيح TURN قصيرة العمر (24 ساعة في التنفيذ الحالي). لا يعني قاطع 850 GB ضمانًا محاسبيًا مطلقًا؛ القياس تحليلي وقد يتأخر، ولذلك اختير هامش أمان 150 GB.
+- يوجد قاطع وقائي عند `850000000000` bytes (850 GB) مقابل أول 1,000 GB مجانية شهريًا لخدمات Cloudflare Realtime. الرصيد مجاني مشترك بين TURN وSFU؛ Nyx يستخدم TURN فقط حاليًا. القاطع يقيس egress الخاص بـ Nyx عبر customIdentifier موحد باسم `nyx`، ويوقف إصدار وتجديد بيانات TURN الجديدة عند بلوغ 850 GB. إعادة فحص Analytics كل دقيقتين، ويفشل مغلقًا إذا تعذر التحقق. متغير `PARENTAL_TURN_USAGE_STOP_BYTES` يمكنه خفض الحد فقط ولا يستطيع رفع السقف فوق 850 GB.
+- يلزم إنشاء TURN key من Cloudflare Realtime dashboard، ثم إضافة GitHub Secrets: `PARENTAL_TURN_KEY_ID`, `PARENTAL_TURN_API_TOKEN`, و`PARENTAL_TURN_ANALYTICS_TOKEN`. Workflow النشر يحفظها كـ Worker Secrets، ويحفظ Account ID داخليًا باسم `NYX_CLOUDFLARE_ACCOUNT_ID`. لا ترسل القيم في المحادثة.
+- TURN credentials صلاحيتها 15 دقيقة، ويجددها كل جهاز نشط كل 5 دقائق أثناء الجلسة باستخدام WebRTC setConfiguration. إذا رفض الخادم التجديد بسبب حد الاستخدام أو فشل التحقق، ينهي العميل الجلسة ويوقف الكاميرا/المايك محليًا. لا يوجد حد زمني ثابت للجلسة ما دام التجديد آمنًا.
+- `PARENTAL_LIVE_MEDIA_ENABLED` يظل `false` الآن. لا يتم تشغيله لمجرد إضافة المفاتيح؛ يجب أولًا اختبار الاستهلاك والتجديد على جهازين، ثم اعتماد التشغيل صراحةً. هامش 150 GB يقلل مخاطر تجاوز المجاني، لكنه ليس ضمانًا محاسبيًا مطلقًا؛ Analytics قد يتأخر، وأي استخدام خارجي لـ SFU على الحساب يشارك نفس الرصيد المجاني.
 
 ## الواجهات (v1)
 
