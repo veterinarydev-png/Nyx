@@ -71,7 +71,7 @@
     <string name="theme_light">فاتح</string>
     <string name="theme_dark">داكن</string>
     <string name="privacy">الخصوصية</string>
-    <string name="privacy_note">هذه الخيارات تُحفظ الآن وتبدأ في العمل عند ربط سيرفر.</string>
+    <string name="privacy_note">تُحفظ اختياراتك على هذا الجهاز وتُطبّق على حسابك عند توفر اتصال.</string>
     <string name="show_last_seen">إظهار آخر ظهور</string>
     <string name="show_online">إظهار حالة الاتصال</string>
     <string name="read_receipts">إشعارات القراءة</string>
@@ -92,7 +92,7 @@
     <string name="wipe_now">امسح الآن</string>
     <string name="about">حول التطبيق</string>
     <string name="version_label">الإصدار %1$s</string>
-    <string name="no_connection">لا يوجد اتصال بالسيرفر</string>
+    <string name="no_connection">لا يوجد اتصال حاليًا؛ ستتم إعادة المحاولة تلقائيًا.</string>
     <string name="server_reply_invalid">تعذّر إكمال الطلب. حاول مرة أخرى.</string>
     <string name="new_chat_online">اكتب اسم المستخدم بالظبط. يجب أن يقبل الطرف الآخر طلبك قبل بدء المحادثة.</string>
     <string name="send_request">إرسال الطلب</string>
@@ -122,6 +122,6 @@
     <string name="sync_now">مزامنة الآن</string>
     <string name="sync_ok">تمت المزامنة</string>
     <string name="sync_offline">لا يوجد اتصال: ستتم إعادة المحاولة تلقائيًا</string>
-    <string name="sync_error">مشكلة في السيرفر: ستتم إعادة المحاولة</string>
+    <string name="sync_error">تعذّرت المزامنة مؤقتًا؛ ستتم إعادة المحاولة.</string>
     <string name="sync_idle">في انتظار المزامنة</string>
 </resources>
