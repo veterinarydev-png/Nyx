@@ -71,6 +71,7 @@
     <string name="theme_light">فاتح</string>
     <string name="theme_dark">داكن</string>
     <string name="privacy">الخصوصية</string>
+    <string name="notifications">الإشعارات</string>
     <string name="privacy_note">تُحفظ اختياراتك على هذا الجهاز وتُطبّق على حسابك عند توفر اتصال.</string>
     <string name="show_last_seen">إظهار آخر ظهور</string>
     <string name="show_online">إظهار حالة الاتصال</string>
