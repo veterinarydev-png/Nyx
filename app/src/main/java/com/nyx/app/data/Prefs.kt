@@ -90,6 +90,17 @@ class Prefs(context: Context) {
     var loggedIn by mutableStateOf(authToken != null)
         private set
 
+    /**
+     * Each signed-in account gets an isolated local chat partition. Local-only content stays
+     * in the device partition while signed out and is not mixed into a remote account cache.
+     */
+    val localChatScope: String
+        get() = if (loggedIn && serverUrl.isNotBlank() && accountUsername.isNotBlank()) {
+            Rules.chatDataScope(serverUrl, accountUsername)
+        } else {
+            "device"
+        }
+
     /** The preference contains ciphertext only; the AES key itself is non-exportable in Android Keystore. */
     val authToken: String?
         get() = sp.getString("auth_token_enc", null)?.let { encrypted ->
