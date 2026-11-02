@@ -3,7 +3,7 @@
 منصة Android مزدوجة تجمع بين **Nyx Messenger** و**Nyx Parental Control / Family** في تطبيق واحد، لخدمة مستخدمي المراسلة والأسر/الأوصياء. (`com.nyx.app`). الـ zip ده فيه: الملفات المرجعية + تطبيق شغال **على الجهاز بدون سيرفر** + خط البناء على GitHub Actions.
 
 > قرار 2026-11-02: من غير Supabase. السيرفر الحالي Cloudflare Worker + D1 في مجلد `server/`، والتطبيق بيشتغل محليًا أو متصل بالسيرفر. الميزات الجماعية والوسائط والإشعارات والإدارة تحتاج نشر السيرفر وإعداد R2/Firebase كما هو موضح في المستندات. تفاصيل ما اتبنى وما لم يُبنَ: `docs/04-feature-coverage.md`، وقرارات الأمن والإدارة والإشراف الأبوي: `docs/05-security-and-admin-decisions.md`.
-> تحديث ربط الخدمات 2026-11-02: تم إنشاء D1 مستقل باسم `nyx-db` على حساب Cloudflare المتصل (Region EEUR). لم يُنشر Worker ولم تُطبق migrations بعد. R2 غير مفعّل على الحساب، ولذلك أصبحت خطوة R2 اختيارية في Workflow إلى حين تفعيله. مشروعات Supabase المتاحة حاليًا تخص تطبيقات أخرى وليست Nyx؛ لا تستخدمها لهذا المشروع.
+> تحديث النشر 2026-11-02: تم نشر Worker باسم `nyx-server` على `https://nyx-server.nyxapp.workers.dev` وربطه بقاعدة D1 المستقلة `nyx-db` (Region EEUR)، وتم تطبيق الـ8 migrations والتحقق من سجلّها. التطبيق يملأ عنوان السيرفر تلقائيًا في شاشة الإعدادات. R2 وFirebase/FCM مؤجلان عمدًا؛ بقية API تعمل مع تعطيل الوسائط والإشعارات الفورية لحين التهيئة. مشروعات Supabase الأخرى ليست جزءًا من Nyx.
 
 ## اللي في الـ zip
 
@@ -61,14 +61,14 @@ Nyx منتج بمسارين مستقلين داخل تطبيق واحد: مرا�
 
 ## الاتصال بالسيرفر
 
-1. انشر السيرفر (الخطوات في `server/README.md`) وانسخ العنوان.
-2. في التطبيق: الإعدادات ← السيرفر ← الصق العنوان ← إنشاء حساب (كلمة مرور 8 أحرف على الأقل).
+1. عنوان السيرفر الحالي مضبوط تلقائيًا: `https://nyx-server.nyxapp.workers.dev`.
+2. في التطبيق: الإعدادات ← السيرفر ← تأكد من العنوان ← إنشاء حساب (كلمة مرور 8 أحرف على الأقل). يمكن تغييره يدويًا عند الحاجة.
 3. على جهاز تاني اعمل نفس الشيء بـ username مختلف، وبعدين زرار "+" ← اكتب username الطرف التاني ← إرسال الطلب.
 4. الطرف التاني يقبل من أعلى المحادثة، وبعدها ابدأوا الشات.
 
 ## ملاحظات
 
-- الهيكل ما اتبنيش على جهاز هنا (مفيش إنترنت في بيئتي)، فأول تشغيل على Actions هو الاختبار الفعلي. لو فشل ابعتلي الـ log وهصلحه.
+- لم يتم إجراء اختبار قبول على هاتف حقيقي أو اختبار جهازين فعليًا بعد. نجاح CI وبناء APK لا يغني عن تجربة التسجيل والمراسلة والمجموعات على أجهزة فعلية.
 - الإصدارات (Kotlin 2.4.20 / AGP 9.3.2 / Compose BOM 2026.09.00) اتأكدت يوم 2026-11-01؛ مكتبات androidx الصغيرة متثبّتة على إصدارات معروفة وتتحدّث لاحقًا.
 
 ## Major features and current verification
@@ -78,7 +78,7 @@ Nyx منتج بمسارين مستقلين داخل تطبيق واحد: مرا�
 - Implemented large features and required external setup: `docs/06-major-features-implementation.md`
 - Local verification, deployment setup and acceptance tests: `docs/07-qa-and-handoff.md`
 
-The parental-supervision feature remains disabled on the Worker until legal approval. No APK build or device-to-device end-to-end test is claimed by the source-package review.
+The Worker is deployed at `https://nyx-server.nyxapp.workers.dev` and is bound to the Nyx D1 database. All eight D1 migrations are applied. R2 media storage and Firebase/FCM remain intentionally deferred. Parental supervision remains disabled on the Worker until legal approval. Device-to-device acceptance testing is still required.
 
 
 ## Parental live camera/microphone (disabled pending legal approval)
