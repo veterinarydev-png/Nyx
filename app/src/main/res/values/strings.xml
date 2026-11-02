@@ -30,7 +30,7 @@
     <string name="archived_count">Archived chats (%1$d)</string>
     <string name="no_chats">No chats here yet</string>
     <string name="new_chat">New chat</string>
-    <string name="new_chat_needs_server">To chat with other people, connect to a server first: Settings &gt; Server. You can already use Saved messages.</string>
+    <string name="new_chat_needs_server">سجّل الدخول إلى Nyx لبدء محادثة مع الآخرين. تقدر تستخدم الرسائل المحفوظة على هذا الجهاز.</string>
     <string name="add_demo_chat">Add demo conversation (debug)</string>
     <string name="pin_chat">Pin</string>
     <string name="unpin">Unpin</string>
@@ -107,10 +107,9 @@
     <string name="screen_protection">Screen protection</string>
     <string name="screen_protection_always_on">Always on</string>
     <string name="screen_protection_desc">Nyx protects its content from screenshots and screen recording/casting on supported devices, and appears as a black card in Recents. In split-screen, the Nyx pane remains protected even when the other app allows capture.</string>
-    <string name="server">Server</string>
-    <string name="server_desc">Connect to your Nyx server to chat with other people. Your account uses your profile username.</string>
-    <string name="server_url">Server address (https://...)</string>
-    <string name="server_url_invalid">Enter a valid https:// address</string>
+    <string name="account">الحساب</string>
+    <string name="account_desc">سجّل الدخول أو أنشئ حساب Nyx لبدء المحادثات والمجموعات.</string>
+    <string name="log_out">تسجيل الخروج</string>
     <string name="create_account">Create account</string>
     <string name="log_in">Log in</string>
     <string name="disconnect">Disconnect</string>

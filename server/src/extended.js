@@ -717,6 +717,43 @@ async function parentChildGroupMessages(env, me, childId, groupId, request) {
   return out({messages:rows.results||[]});
 }
 
+async function listStories(env, me) {
+  const now = Date.now();
+  await env.DB.prepare('DELETE FROM stories WHERE expires_at<=?').bind(now).run();
+  const rows = await env.DB.prepare(
+    "SELECT s.id,s.user_id,u.username,u.display_name,s.body,s.created_at,s.expires_at," +
+    "CASE WHEN s.user_id=? THEN 1 ELSE 0 END AS is_mine " +
+    "FROM stories s JOIN users u ON u.id=s.user_id " +
+    "WHERE s.expires_at>? AND (" +
+    "s.user_id=? OR EXISTS (" +
+    "SELECT 1 FROM conversations c WHERE c.status='active' AND " +
+    "((c.user_a=? AND c.user_b=s.user_id) OR (c.user_b=? AND c.user_a=s.user_id))" +
+    ")) ORDER BY is_mine DESC,s.created_at DESC LIMIT 200"
+  ).bind(me.id,now,me.id,me.id,me.id).all();
+  return out({ stories: rows.results || [] });
+}
+
+async function createStory(request, env, me) {
+  const body = await readBodyJson(request);
+  const value = text(body.body, 1000);
+  if (!value.trim()) throw new ExtendedError(400, 'story text required');
+  const now = Date.now();
+  const existing = await env.DB.prepare('SELECT COUNT(*) AS n FROM stories WHERE user_id=? AND expires_at>?')
+    .bind(me.id,now).first();
+  if ((existing?.n || 0) >= 10) throw new ExtendedError(429, 'you can have up to 10 active stories');
+  const storyId = id();
+  const expires = now + 24 * 60 * 60 * 1000;
+  await env.DB.prepare('INSERT INTO stories(id,user_id,body,created_at,expires_at) VALUES(?,?,?,?,?)')
+    .bind(storyId,me.id,value.trim(),now,expires).run();
+  return out({id:storyId,body:value.trim(),created_at:now,expires_at:expires,is_mine:1},201);
+}
+
+async function deleteStory(env, me, storyId) {
+  const result = await env.DB.prepare('DELETE FROM stories WHERE id=? AND user_id=?').bind(storyId,me.id).run();
+  if (!result.meta?.changes) throw new ExtendedError(404, 'story not found');
+  return out({ok:true});
+}
+
 async function deviceRegister(request, env, me) {
   const b=await readBodyJson(request); const token=text(b.token,4096); const platform=text(b.platform,20)||'android';
   if (token.length<20) throw new ExtendedError(400,'invalid device token');
@@ -946,6 +983,10 @@ export async function extendedRoute(request, env, me) {
   try {
     if (method==='GET' && path==='/v1/me') return out({id:me.id,username:me.username,display_name:me.display_name,role:me.role||'user',capabilities:me.role==='admin'?await capabilities(env,me.id):[]});
     if (method==='POST' && path==='/v1/admin/bootstrap') return await bootstrapSuper(request,env,me);
+    if (path==='/v1/stories' && method==='GET') return await listStories(env,me);
+    if (path==='/v1/stories' && method==='POST') return await createStory(request,env,me);
+    m=/^\\/v1\\/stories\\/([0-9a-f-]{36})$/.exec(path);
+    if (m && method==='DELETE') return await deleteStory(env,me,m[1]);
     if (path==='/v1/groups' && method==='GET') return await groupList(env,me);
     if (path==='/v1/groups' && method==='POST') return await groupCreate(request,env,me);
     let gm=/^\/v1\/groups\/([0-9a-f-]{36})\/members$/.exec(path);

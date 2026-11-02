@@ -1,9 +1,0 @@
-{
-  "name": "nyx-server",
-  "version": "0.1.0",
-  "private": true,
-  "description": "Nyx backend: Cloudflare Worker + D1",
-  "scripts": {
-    "check": "node --check src/index.js && node --check src/extended.js && node --check src/fcm.js"
-  }
-}

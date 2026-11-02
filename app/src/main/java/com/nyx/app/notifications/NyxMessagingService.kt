@@ -19,41 +19,68 @@ class NyxMessagingService : FirebaseMessagingService() {
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
-        // Push payloads deliberately contain no message body or other private conversation text.
+        // Push payloads contain IDs and event types only; private message bodies are never sent here.
+        val data = message.data
+        val groupId = data["group_id"].orEmpty()
+        val conversationId = data["conversation_id"].orEmpty()
+        val scopeType = if (groupId.isNotBlank()) "group" else "chat"
+        val scopeId = if (groupId.isNotBlank()) groupId else conversationId
+        val localPrefs = getSharedPreferences("nyx_prefs", MODE_PRIVATE)
+        val owner = localPrefs.getString("account_username", "").orEmpty()
+        if (owner.isNotBlank() && scopeId.isNotBlank()) {
+            val prefix = "scope_${owner}_${scopeType}_${scopeId}_"
+            val mutedUntil = localPrefs.getLong(prefix + "muted_until", 0L)
+            if (mutedUntil > System.currentTimeMillis()) return
+        }
+        val vip = owner.isNotBlank() && scopeId.isNotBlank() &&
+            localPrefs.getBoolean("scope_${owner}_${scopeType}_${scopeId}_vip", false)
+        val channelId = if (vip) {
+            "nyx_vip_" + scopeId.filter { it.isLetterOrDigit() }.take(28)
+        } else {
+            "nyx_messages_v2"
+        }
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            manager.createNotificationChannel(
-                NotificationChannel(CHANNEL_ID, "Nyx messages", NotificationManager.IMPORTANCE_HIGH),
-            )
+            val importance = if (vip) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_DEFAULT
+            val channelName = if (vip) "Nyx VIP · ${if (scopeType == "group") "Group" else "Chat"}" else "Nyx messages"
+            manager.createNotificationChannel(NotificationChannel(channelId, channelName, importance).apply {
+                if (vip) {
+                    enableVibration(true)
+                    setShowBadge(true)
+                    lockscreenVisibility = NotificationCompat.VISIBILITY_PRIVATE
+                }
+            })
         }
         val launch = Intent(this, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
-            message.data["conversation_id"]?.let { putExtra("conversation_id", it) }
-            message.data["group_id"]?.let { putExtra("group_id", it) }
-            message.data["type"]?.let { putExtra("notification_type", it) }
+            data["conversation_id"]?.let { putExtra("conversation_id", it) }
+            data["group_id"]?.let { putExtra("group_id", it) }
+            data["type"]?.let { putExtra("notification_type", it) }
         }
         val pending = PendingIntent.getActivity(
             this, 401, launch,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
-        val type = message.data["type"].orEmpty()
+        val type = data["type"].orEmpty()
         val fallback = when (type) {
             "parent_live_request" -> "طلب إشراف مباشر جديد. افتح Nyx للمراجعة والموافقة من جهاز القاصر."
             "parent_live_started" -> "بدأت جلسة الإشراف المباشر بعد الموافقة الصريحة."
             "parent_live_ended" -> "انتهت جلسة الإشراف المباشر."
             else -> "عندك نشاط جديد"
         }
-        val notification = NotificationCompat.Builder(this, CHANNEL_ID)
+        val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(message.notification?.title ?: "Nyx")
             .setContentText(message.notification?.body ?: fallback)
             .setContentIntent(pending)
             .setAutoCancel(true)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(if (vip) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_DEFAULT)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .build()
         try { NotificationManagerCompat.from(this).notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), notification) }
         catch (_: SecurityException) { /* Android 13+ notification permission has not been granted. */ }
     }
+
 
     companion object { private const val CHANNEL_ID = "nyx_messages" }
 }

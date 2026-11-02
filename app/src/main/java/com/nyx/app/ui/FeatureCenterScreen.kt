@@ -6,6 +6,8 @@ import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Card
@@ -51,6 +54,7 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGroupId: String? = null, initialTab: String? = null) {
     val scope = rememberCoroutineScope()
@@ -68,6 +72,9 @@ fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGrou
     var groupEditDescription by rememberSaveable { mutableStateOf("") }
     var groupMembers by rememberSaveable { mutableStateOf("") }
     var selectedGroup by rememberSaveable { mutableStateOf(initialGroupId.orEmpty()) }
+    var groupActionsFor by remember { mutableStateOf<JSONObject?>(null) }
+    var groupMuteFor by remember { mutableStateOf<JSONObject?>(null) }
+    var groupPreferenceRefresh by remember { mutableStateOf(0) }
     var selectedGroupName by rememberSaveable { mutableStateOf("") }
     var groupInput by rememberSaveable { mutableStateOf("") }
     var groupMemberUsername by rememberSaveable { mutableStateOf("") }
@@ -361,14 +368,39 @@ fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGrou
                         }, enabled = groupName.isNotBlank()) { Text("إنشاء") }
                         HorizontalDivider()
                         Text("مجموعاتي", style = MaterialTheme.typography.titleMedium)
-                        LazyColumn { items(groups, key = { it.optString("id") }) { group ->
-                            Card(Modifier.fillMaxWidth().clickable {
-                                selectedGroup = group.optString("id"); selectedGroupName = group.optString("name")
-                                groupEditName = group.optString("name"); groupEditDescription = group.optString("description")
-                            }) { Column(Modifier.padding(12.dp)) {
-                                Text(group.optString("name"), style = MaterialTheme.typography.titleMedium)
-                                Text("${group.optInt("member_count")} أعضاء · ${group.optString("last_message", "لا توجد رسائل")}")
-                            } }
+                        val sortedGroups = groups.sortedWith(
+                            compareByDescending<JSONObject> { group ->
+                                container.prefs.scopeFlag("group", group.optString("id"), "pinned")
+                            }.thenByDescending { group ->
+                                container.prefs.scopeFlag("group", group.optString("id"), "vip")
+                            }.thenByDescending { group ->
+                                container.prefs.scopeFlag("group", group.optString("id"), "favorite")
+                            }.thenByDescending { group -> group.optLong("last_message_at") }
+                        )
+                        groupPreferenceRefresh
+                        LazyColumn { items(sortedGroups, key = { it.optString("id") }) { group ->
+                            val groupId = group.optString("id")
+                            Card(Modifier.fillMaxWidth().combinedClickable(
+                                onClick = {
+                                    selectedGroup = groupId; selectedGroupName = group.optString("name")
+                                    groupEditName = group.optString("name"); groupEditDescription = group.optString("description")
+                                },
+                                onLongClick = { groupActionsFor = group },
+                            )) {
+                                Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                            Text(group.optString("name"), style = MaterialTheme.typography.titleMedium)
+                                            if (container.prefs.scopeFlag("group", groupId, "pinned")) Text("  📌")
+                                            if (container.prefs.scopeFlag("group", groupId, "favorite")) Text("  ★")
+                                            if (container.prefs.scopeFlag("group", groupId, "vip")) Text("  VIP")
+                                            if (container.prefs.scopeMutedUntil("group", groupId) > System.currentTimeMillis()) Text("  🔕")
+                                        }
+                                        Text("${group.optInt("member_count")} أعضاء · ${group.optString("last_message", "لا توجد رسائل")}")
+                                    }
+                                    TextButton(onClick = { groupActionsFor = group }) { Text("⋮") }
+                                }
+                            }
                         } }
                     } else {
                         val selectedGroupRole = groups.firstOrNull { it.optString("id") == selectedGroup }?.optString("role") ?: "member"
@@ -847,6 +879,92 @@ fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGrou
             }
         }
     }
+    groupActionsFor?.let { group ->
+        val groupId = group.optString("id")
+        val pinned = container.prefs.scopeFlag("group", groupId, "pinned")
+        val favorite = container.prefs.scopeFlag("group", groupId, "favorite")
+        val vip = container.prefs.scopeFlag("group", groupId, "vip")
+        AlertDialog(
+            onDismissRequest = { groupActionsFor = null },
+            title = { Text(group.optString("name")) },
+            text = {
+                Column {
+                    TextButton(onClick = {
+                        selectedGroup = groupId
+                        selectedGroupName = group.optString("name")
+                        groupEditName = selectedGroupName
+                        groupEditDescription = group.optString("description")
+                        groupActionsFor = null
+                    }) { Text("فتح المجموعة") }
+                    TextButton(onClick = {
+                        container.prefs.setScopeFlag("group", groupId, "pinned", !pinned)
+                        groupPreferenceRefresh++
+                        groupActionsFor = null
+                    }) { Text(if (pinned) "إلغاء التثبيت" else "تثبيت المجموعة") }
+                    TextButton(onClick = {
+                        container.prefs.setScopeFlag("group", groupId, "favorite", !favorite)
+                        groupPreferenceRefresh++
+                        groupActionsFor = null
+                    }) { Text(if (favorite) "إزالة من المفضلة" else "إضافة إلى المفضلة") }
+                    TextButton(onClick = {
+                        container.prefs.setScopeFlag("group", groupId, "vip", !vip)
+                        groupPreferenceRefresh++
+                        groupActionsFor = null
+                    }) { Text(if (vip) "إلغاء أولوية VIP" else "جعل إشعارات المجموعة VIP") }
+                    TextButton(onClick = {
+                        groupMuteFor = group
+                        groupActionsFor = null
+                    }) { Text("كتم الإشعارات") }
+                    TextButton(onClick = { scope.launch {
+                        try {
+                            container.api.call("POST", "/v1/reports", JSONObject()
+                                .put("reason", "بلاغ عن مجموعة")
+                                .put("details", "بلاغ عن المجموعة: ${group.optString("name")}")
+                                .put("group_id", groupId))
+                            notice = "تم إرسال بلاغ المجموعة للمراجعة"
+                        } catch (e: Exception) { notice = e.message ?: "تعذر إرسال البلاغ" }
+                        groupActionsFor = null
+                    } }) { Text("الإبلاغ عن المجموعة") }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { groupActionsFor = null }) { Text("إغلاق") } },
+        )
+    }
+
+    groupMuteFor?.let { group ->
+        val groupId = group.optString("id")
+        AlertDialog(
+            onDismissRequest = { groupMuteFor = null },
+            title = { Text("كتم إشعارات ${group.optString("name")}") },
+            text = {
+                Column {
+                    val options = listOf(
+                        "ساعة واحدة" to 3_600_000L,
+                        "8 ساعات" to 8L * 3_600_000L,
+                        "أسبوع" to 7L * 24L * 3_600_000L,
+                        "دائمًا" to Long.MAX_VALUE,
+                        "إلغاء الكتم" to 0L,
+                    )
+                    options.forEach { (label, duration) ->
+                        TextButton(onClick = {
+                            val until = when {
+                                duration == 0L -> 0L
+                                duration == Long.MAX_VALUE -> Long.MAX_VALUE
+                                else -> System.currentTimeMillis() + duration
+                            }
+                            container.prefs.setScopeMutedUntil("group", groupId, until)
+                            groupPreferenceRefresh++
+                            groupMuteFor = null
+                        }) { Text(label) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { groupMuteFor = null }) { Text("إلغاء") } },
+        )
+    }
+
 }
 
 

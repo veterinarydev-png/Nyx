@@ -53,7 +53,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val syncStatus by container.sync.status.collectAsState()
-    var urlInput by remember { mutableStateOf(prefs.serverUrl.ifBlank { BuildConfig.DEFAULT_SERVER_URL }) }
+    val accountEndpoint = BuildConfig.DEFAULT_SERVER_URL
     var authMode by remember { mutableStateOf<String?>(null) }
 
     var editProfile by remember { mutableStateOf(false) }
@@ -142,15 +142,10 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
             }
             HorizontalDivider()
 
-            // ---- server ----
-            SectionTitle(R.string.server)
+            // ---- account ----
+            SectionTitle(R.string.account)
             if (prefs.loggedIn) {
                 Text(text = stringResource(R.string.connected_as, prefs.accountUsername))
-                Text(
-                    text = prefs.serverUrl,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
                 Text(
                     text = stringResource(
                         when (syncStatus) {
@@ -161,45 +156,27 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
                         },
                     ),
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row {
                     TextButton(onClick = { scope.launch { container.sync.syncOnce() } }) {
                         Text(stringResource(R.string.sync_now))
                     }
                     TextButton(onClick = { scope.launch { container.online.logout(container.currentPushToken) } }) {
-                        Text(stringResource(R.string.disconnect))
+                        Text(stringResource(R.string.log_out))
                     }
                 }
             } else {
                 Text(
-                    text = stringResource(R.string.server_desc),
+                    text = stringResource(R.string.account_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedTextField(
-                    value = urlInput,
-                    onValueChange = { urlInput = it.trim() },
-                    label = { Text(stringResource(R.string.server_url)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
                 Row {
-                    Button(onClick = {
-                        if (Rules.isValidServerUrl(urlInput)) {
-                            authMode = "register"
-                        } else {
-                            Toast.makeText(context, R.string.server_url_invalid, Toast.LENGTH_SHORT).show()
-                        }
-                    }) {
+                    Button(onClick = { authMode = "register" }) {
                         Text(stringResource(R.string.create_account))
                     }
-                    TextButton(onClick = {
-                        if (Rules.isValidServerUrl(urlInput)) {
-                            authMode = "login"
-                        } else {
-                            Toast.makeText(context, R.string.server_url_invalid, Toast.LENGTH_SHORT).show()
-                        }
-                    }) {
+                    TextButton(onClick = { authMode = "login" }) {
                         Text(stringResource(R.string.log_in))
                     }
                 }
@@ -245,9 +222,9 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
             onSubmit = { password ->
                 scope.launchOnline(context, onDone = { authMode = null }) {
                     if (mode == "register") {
-                        container.online.register(urlInput, prefs.username, prefs.displayName, password)
+                        container.online.register(accountEndpoint, prefs.username, prefs.displayName, password)
                     } else {
-                        container.online.login(urlInput, prefs.username, password)
+                        container.online.login(accountEndpoint, prefs.username, password)
                     }
                 }
             },

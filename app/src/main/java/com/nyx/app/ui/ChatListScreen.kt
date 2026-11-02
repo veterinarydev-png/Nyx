@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -33,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -52,6 +55,8 @@ import com.nyx.app.R
 import com.nyx.app.data.Conversation
 import com.nyx.app.domain.Rules
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import org.json.JSONObject
 
 private const val HOUR_MS = 3_600_000L
 
@@ -79,15 +84,46 @@ fun ChatListScreen(
     var muteFor by remember { mutableStateOf<Conversation?>(null) }
     var ttlFor by remember { mutableStateOf<Conversation?>(null) }
     var showNewChat by remember { mutableStateOf(false) }
+    val stories = remember { mutableStateListOf<JSONObject>() }
+    var showCreateStory by remember { mutableStateOf(false) }
+    var storyBody by rememberSaveable { mutableStateOf("") }
+    var readingStory by remember { mutableStateOf<JSONObject?>(null) }
+    var preferenceRefresh by remember { mutableStateOf(0) }
 
     val savedTitle = stringResource(R.string.saved_messages)
     val now = System.currentTimeMillis()
+
+    suspend fun loadStories() {
+        if (!container.prefs.loggedIn) return
+        val response = container.api.call("GET", "/v1/stories")
+        val array = response.optJSONArray("stories") ?: org.json.JSONArray()
+        stories.clear()
+        for (i in 0 until array.length()) stories.add(array.getJSONObject(i))
+    }
+
+    LaunchedEffect(container.prefs.loggedIn) {
+        if (!container.prefs.loggedIn) {
+            stories.clear()
+            return@LaunchedEffect
+        }
+        while (true) {
+            runCatching { loadStories() }
+            delay(30_000L)
+        }
+    }
 
     fun titleOf(c: Conversation): String = if (c.isSaved) savedTitle else c.title
 
     val visible = all
         .filter { it.archived == showArchived }
         .filter { query.isBlank() || titleOf(it).contains(query, ignoreCase = true) }
+        .sortedWith(
+            compareByDescending<Conversation> { it.pinned }
+                .thenByDescending { container.prefs.scopeFlag("chat", it.remoteId ?: it.id, "vip") }
+                .thenByDescending { container.prefs.scopeFlag("chat", it.remoteId ?: it.id, "favorite") }
+                .thenByDescending { it.lastMessageAt }
+        )
+    preferenceRefresh
     val archivedCount = all.count { it.archived }
 
     Scaffold(
@@ -117,6 +153,32 @@ fun ChatListScreen(
         Column(modifier = Modifier.fillMaxSize().padding(inner)) {
             TextButton(onClick = onOpenFeatures, modifier = Modifier.padding(horizontal = 8.dp)) {
                 Text("المجموعات والبلاغات والإدارة")
+            }
+            if (container.prefs.loggedIn) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Text("الاستوريز", style = MaterialTheme.typography.titleSmall)
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        TextButton(onClick = { storyBody = ""; showCreateStory = true }) {
+                            Text("+ قصتك")
+                        }
+                        stories.forEach { story ->
+                            TextButton(onClick = { readingStory = story }) {
+                                Column {
+                                    Text(story.optString("display_name", story.optString("username")))
+                                    Text(
+                                        story.optString("body").take(24),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                HorizontalDivider()
             }
             if (searching) {
                 OutlinedTextField(
@@ -151,6 +213,8 @@ fun ChatListScreen(
                             now = now,
                             onClick = { onOpenChat(c.id) },
                             onLongClick = { actionsFor = c },
+                            isVip = container.prefs.scopeFlag("chat", c.remoteId ?: c.id, "vip"),
+                            isFavorite = container.prefs.scopeFlag("chat", c.remoteId ?: c.id, "favorite"),
                         )
                         HorizontalDivider()
                     }
@@ -178,6 +242,18 @@ fun ChatListScreen(
                         muteFor = c
                         actionsFor = null
                     }
+                    TextButton(onClick = {
+                        val id = c.remoteId ?: c.id
+                        container.prefs.setScopeFlag("chat", id, "favorite", !container.prefs.scopeFlag("chat", id, "favorite"))
+                        preferenceRefresh++
+                        actionsFor = null
+                    }) { Text(if (container.prefs.scopeFlag("chat", c.remoteId ?: c.id, "favorite")) "إزالة من المفضلة" else "إضافة إلى المفضلة") }
+                    TextButton(onClick = {
+                        val id = c.remoteId ?: c.id
+                        container.prefs.setScopeFlag("chat", id, "vip", !container.prefs.scopeFlag("chat", id, "vip"))
+                        preferenceRefresh++
+                        actionsFor = null
+                    }) { Text(if (container.prefs.scopeFlag("chat", c.remoteId ?: c.id, "vip")) "إلغاء أولوية VIP" else "جعل إشعارات المحادثة VIP") }
                     ActionRow(R.string.disappearing_messages) {
                         ttlFor = c
                         actionsFor = null
@@ -207,6 +283,8 @@ fun ChatListScreen(
                     else -> System.currentTimeMillis() + value
                 }
                 scope.launch { chats.setMutedUntil(c.id, until) }
+                container.prefs.setScopeMutedUntil("chat", c.remoteId ?: c.id, until)
+                preferenceRefresh++
                 muteFor = null
             },
             onDismiss = { muteFor = null },
@@ -228,6 +306,57 @@ fun ChatListScreen(
                 ttlFor = null
             },
             onDismiss = { ttlFor = null },
+        )
+    }
+
+ 
+    if (showCreateStory) {
+        AlertDialog(
+            onDismissRequest = { showCreateStory = false },
+            title = { Text("إضافة Story نصية") },
+            text = {
+                Column {
+                    Text("تظهر لجهات اتصالك النشطة لمدة 24 ساعة.")
+                    OutlinedTextField(
+                        value = storyBody,
+                        onValueChange = { storyBody = it.take(1000) },
+                        label = { Text("اكتب قصتك") },
+                        minLines = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { scope.launch {
+                    try {
+                        container.api.call("POST", "/v1/stories", JSONObject().put("body", storyBody.trim()))
+                        storyBody = ""
+                        showCreateStory = false
+                        loadStories()
+                    } catch (e: Exception) { Toast.makeText(context, e.message ?: "تعذر نشر القصة", Toast.LENGTH_LONG).show() }
+                } }, enabled = storyBody.isNotBlank()) { Text("نشر") }
+            },
+            dismissButton = { TextButton(onClick = { showCreateStory = false }) { Text("إلغاء") } },
+        )
+    }
+
+    readingStory?.let { story ->
+        AlertDialog(
+            onDismissRequest = { readingStory = null },
+            title = { Text(story.optString("display_name", story.optString("username"))) },
+            text = { Text(story.optString("body")) },
+            confirmButton = {
+                if (story.optBoolean("is_mine")) {
+                    TextButton(onClick = { scope.launch {
+                        try {
+                            container.api.call("DELETE", "/v1/stories/${story.optString("id")}")
+                            readingStory = null
+                            loadStories()
+                        } catch (e: Exception) { Toast.makeText(context, e.message ?: "تعذر حذف القصة", Toast.LENGTH_LONG).show() }
+                    } }) { Text("حذف القصة") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { readingStory = null }) { Text("إغلاق") } },
         )
     }
 
@@ -299,6 +428,8 @@ private fun ConversationRow(
     title: String,
     conv: Conversation,
     now: Long,
+    isVip: Boolean,
+    isFavorite: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {

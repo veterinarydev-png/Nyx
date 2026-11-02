@@ -164,6 +164,28 @@ class Prefs(context: Context) {
         sp.edit().putBoolean("hide_notif_content", v).apply()
     }
 
+    // ---- per-account chat/group controls ----
+    private fun scopeKey(scopeType: String, scopeId: String, name: String): String {
+        val owner = accountUsername.ifBlank { username }
+        val safeType = scopeType.filter { it.isLetterOrDigit() || it == '_' }
+        val safeId = scopeId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+        return "scope_${owner}_${safeType}_${safeId}_${name}"
+    }
+
+    fun scopeFlag(scopeType: String, scopeId: String, name: String): Boolean =
+        sp.getBoolean(scopeKey(scopeType, scopeId, name), false)
+
+    fun setScopeFlag(scopeType: String, scopeId: String, name: String, enabled: Boolean) {
+        sp.edit().putBoolean(scopeKey(scopeType, scopeId, name), enabled).apply()
+    }
+
+    fun scopeMutedUntil(scopeType: String, scopeId: String): Long =
+        sp.getLong(scopeKey(scopeType, scopeId, "muted_until"), 0L)
+
+    fun setScopeMutedUntil(scopeType: String, scopeId: String, until: Long) {
+        sp.edit().putLong(scopeKey(scopeType, scopeId, "muted_until"), until).apply()
+    }
+
     // ---- app lock ----
     var lockEnabled by mutableStateOf(sp.contains("pin_hash"))
         private set
