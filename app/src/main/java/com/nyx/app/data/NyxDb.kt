@@ -34,7 +34,8 @@ class NyxDb(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION) {
                 remote_id TEXT,
                 peer_username TEXT NOT NULL DEFAULT '',
                 status TEXT NOT NULL DEFAULT 'active',
-                requested_by_me INTEGER NOT NULL DEFAULT 0
+                requested_by_me INTEGER NOT NULL DEFAULT 0,
+                owner_scope TEXT NOT NULL DEFAULT 'device'
             )
             """.trimIndent(),
         )
@@ -82,10 +83,13 @@ class NyxDb(context: Context) : SQLiteOpenHelper(context, NAME, null, VERSION) {
         if (oldVersion < 3) {
             db.execSQL("ALTER TABLE messages ADD COLUMN media_id TEXT")
         }
+        if (oldVersion < 4) {
+            db.execSQL("ALTER TABLE conversations ADD COLUMN owner_scope TEXT NOT NULL DEFAULT 'device'")
+        }
     }
 
     companion object {
         const val NAME = "nyx.db"
-        const val VERSION = 3
+        const val VERSION = 4
     }
 }
