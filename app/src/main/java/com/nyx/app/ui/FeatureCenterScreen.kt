@@ -56,11 +56,17 @@ import org.json.JSONObject
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGroupId: String? = null, initialTab: String? = null) {
+fun FeatureCenterScreen(
+    container: AppContainer,
+    onBack: () -> Unit,
+    initialGroupId: String? = null,
+    initialTab: String? = null,
+    onNavigateMain: (String) -> Unit = {},
+) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val tabs = listOf("groups" to "المجموعات", "report" to "بلاغ", "parent" to "الإشراف الأبوي", "admin" to "الإدارة")
-    var tab by rememberSaveable { mutableStateOf("groups") }
+    var tab by rememberSaveable { mutableStateOf(initialTab ?: "groups") }
     var role by remember { mutableStateOf("user") }
     var canReviewReports by remember { mutableStateOf(false) }
     var canManageUsers by remember { mutableStateOf(false) }
@@ -343,7 +349,10 @@ fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGrou
         } catch (e: Exception) { notice = e.message ?: "تعذر تحميل البيانات" }
     }
 
-    Scaffold(topBar = { NyxTopBar(title = "ميزات Nyx", onBack = onBack) }) { padding ->
+    Scaffold(
+        topBar = { NyxTopBar(title = "ميزات Nyx", onBack = onBack) },
+        bottomBar = { NyxBottomBar("groups", onNavigateMain) },
+    ) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 tabs.forEach { (key, label) -> TextButton(onClick = { tab = key; notice = "" }) { Text(label) } }
@@ -406,8 +415,14 @@ fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGrou
                         val selectedGroupRole = groups.firstOrNull { it.optString("id") == selectedGroup }?.optString("role") ?: "member"
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                             TextButton(onClick = { selectedGroup = ""; groupMessages.clear(); groupMemberItems.clear() }) { Text("رجوع") }
-                            Text(selectedGroupName, style = MaterialTheme.typography.titleMedium)
+                            Text(selectedGroupName, style = MaterialTheme.typography.titleMedium, maxLines = 1)
                             Spacer(modifier = Modifier.weight(1f))
+                            TextButton(
+                                onClick = {
+                                    groups.firstOrNull { it.optString("id") == selectedGroup }
+                                        ?.let { groupActionsFor = it }
+                                },
+                            ) { Text("⋮") }
                             if (selectedGroupRole != "owner") TextButton(onClick = { scope.launch { try {
                                 container.api.call("DELETE", "/v1/groups/$selectedGroup/membership")
                                 selectedGroup = ""; groupMessages.clear(); groupMemberItems.clear(); loadGroups(); notice = "غادرت المجموعة"
@@ -500,14 +515,17 @@ fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGrou
                     OutlinedTextField(reportTarget, { reportTarget = it }, label = { Text("اسم المستخدم (اختياري)") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(reportReason, { reportReason = it }, label = { Text("سبب البلاغ") }, modifier = Modifier.fillMaxWidth())
                     OutlinedTextField(reportDetails, { reportDetails = it }, label = { Text("التفاصيل") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
-                    OutlinedTextField(reportConversationId, { reportConversationId = it }, label = { Text("Conversation ID (اختياري)") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(reportMessageId, { reportMessageId = it }, label = { Text("Message ID (اختياري)") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(reportGroupId, { reportGroupId = it }, label = { Text("Group ID (اختياري)") }, modifier = Modifier.fillMaxWidth())
-                    OutlinedTextField(reportGroupMessageId, { reportGroupMessageId = it }, label = { Text("Group Message ID (اختياري)") }, modifier = Modifier.fillMaxWidth())
                     Button(onClick = { scope.launch { try {
-                        container.api.call("POST", "/v1/reports", JSONObject().put("target_username", reportTarget).put("reason", reportReason).put("details", reportDetails).put("conversation_id", reportConversationId).put("message_id", reportMessageId).put("group_id", reportGroupId).put("group_message_id", reportGroupMessageId))
-                        reportTarget = ""; reportDetails = ""; reportConversationId = ""; reportMessageId = ""; reportGroupId = ""; reportGroupMessageId = ""; notice = "تم إرسال البلاغ للمراجعة"
-                    } catch (e: Exception) { notice = e.message ?: "تعذر إرسال البلاغ" } } }, enabled = reportReason.isNotBlank()) { Text("إرسال البلاغ") }
+                        container.api.call(
+                            "POST",
+                            "/v1/reports",
+                            JSONObject()
+                                .put("target_username", reportTarget)
+                                .put("reason", reportReason)
+                                .put("details", reportDetails),
+                        )
+                        reportTarget = ""; reportDetails = ""; notice = "تم إرسال البلاغ للمراجعة"
+                    } catch (e: Exception) { notice = "تعذر إرسال البلاغ حاليًا" } } }, enabled = reportReason.isNotBlank()) { Text("إرسال البلاغ") }
                 }
                 "parent" -> {
                     Text("الإشراف الأبوي", style = MaterialTheme.typography.titleMedium)
@@ -521,7 +539,7 @@ fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGrou
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     if (!parentLiveEnabled) {
-                        Text("روابط ولي الأمر والإشراف الأساسي متاحان. جلسات الكاميرا والمايك المباشرة تنتظر إعداد خادم TURN آمن.")
+                        Text("الإشراف الأساسي متاح. البث المباشر غير متاح حاليًا، وسيظهر هنا عند استكمال متطلبات الأمان.")
                     } else {
                         Text("لا يوجد حد زمني أقصى للجلسة. تنتهي عند إيقافها من أي طرف أو مغادرة Nyx للواجهة أو انقطاع اتصال أحد الجهازين.", style = MaterialTheme.typography.bodySmall)
                     }
@@ -644,7 +662,7 @@ fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGrou
                                             engine?.closeLocalResources()
                                             parentLiveCallEngine = null
                                             parentLiveCallSessionId = ""
-                                            notice = e.message ?: "تعذر الاتصال؛ تحقق من خادم TURN."
+                                            notice = "تعذر بدء الجلسة حاليًا. حاول مرة أخرى لاحقًا."
                                         }
                                     } }) { Text("فتح البث المباشر") }
                                 }
@@ -685,7 +703,7 @@ fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGrou
                 "admin" -> {
                     when (role) {
                         "super_admin", "admin" -> {
-                            Text("لوحة الإدارة · $role", style = MaterialTheme.typography.titleMedium)
+                            Text("لوحة الإدارة", style = MaterialTheme.typography.titleMedium)
                             adminStats?.let { Text("المستخدمون: ${it.optInt("users")} · المجموعات: ${it.optInt("groups")} · البلاغات المفتوحة: ${it.optInt("open_reports")}") }
                             if (canReviewReports) {
                                 Text("البلاغات المفتوحة", style = MaterialTheme.typography.titleSmall)
