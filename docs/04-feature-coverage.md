@@ -3,6 +3,8 @@
 **تاريخ المراجعة: 2 نوفمبر 2026**  
 **المكدس المعتمد:** Android Kotlin/Compose + Cloudflare Worker + D1 + R2 + Firebase Cloud Messaging (FCM) اختياري عبر الأسرار.
 
+**حالة الخدمات الفعلية (2 نوفمبر 2026):** Worker `nyx-server` منشور على `https://nyx-server.nyxapp.workers.dev`، وربط D1 `nyx-db` مكتمل، وتم تطبيق 8 migrations (21 جدولًا شاملًا سجل الترحيلات). R2 وFirebase/FCM مؤجلان عمدًا؛ الوسائط والإشعارات الفورية لن تعمل قبل إعداد كل خدمة. عنوان السيرفر مُعد افتراضيًا داخل Android. فحص Worker/migrations في GitHub Actions ناجح؛ لا يُعد ذلك اختبار قبول على هاتف حقيقي.
+
 الرموز: ✅ كود موجود في Android والسيرفر حسب الحاجة · 🟡 تنفيذ جزئي أو يعتمد على إعداد خارجي/اختبار · ⚖️ مقفول لحين اعتماد قانوني · ⬜ لم ينفذ.
 
 | المجال | الحالة الحالية | ما تم وما لا يزال مطلوبًا |
@@ -29,7 +31,7 @@ Nyx منتج مزدوج: Messenger للجمهور العام وParental Control 
 
 ## إعدادات خارجية ضرورية
 
-1. **Cloudflare:** API Token بصلاحيات Workers Scripts: Edit وD1: Edit وR2 Storage: Edit. الـ workflow ينشئ `nyx-db` و`nyx-media` ويطبق migrations.
+1. **Cloudflare:** تم نشر `nyx-server` وربطه بقاعدة `nyx-db` وتطبيق 8 migrations. يلزم إعداد API Token في GitHub فقط عند استخدام Workflow النشر اليدوي مرة أخرى. R2 غير مفعّل ومؤجل؛ لا يلزم الآن.
 2. **Firebase Android:** GitHub Secrets: `NYX_FIREBASE_API_KEY`, `NYX_FIREBASE_APP_ID`, `NYX_FIREBASE_PROJECT_ID`, `NYX_FIREBASE_SENDER_ID`.
 3. **Firebase server:** GitHub Secret `NYX_FCM_SERVICE_ACCOUNT_JSON` لحساب خدمة بصلاحية Firebase Cloud Messaging؛ workflow يضبط `FCM_SERVICE_ACCOUNT_JSON` في Worker.
 4. **Super Admin:** GitHub Secret `NYX_SUPER_ADMIN_BOOTSTRAP_SECRET` مؤقتًا لتهيئة أول حساب، ثم احذفه وأعد نشر Worker بعد نجاح bootstrap.
