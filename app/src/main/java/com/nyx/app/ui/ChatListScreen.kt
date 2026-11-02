@@ -1,5 +1,7 @@
 package com.nyx.app.ui
 
+import android.widget.Toast
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,6 +34,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -346,7 +349,7 @@ fun ChatListScreen(
             title = { Text(story.optString("display_name", story.optString("username"))) },
             text = { Text(story.optString("body")) },
             confirmButton = {
-                if (story.optBoolean("is_mine")) {
+                if (story.optInt("is_mine") == 1) {
                     TextButton(onClick = { scope.launch {
                         try {
                             container.api.call("DELETE", "/v1/stories/${story.optString("id")}")
@@ -452,6 +455,8 @@ private fun ConversationRow(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 if (conv.pinned) Text(text = " \uD83D\uDCCC")
+                if (isFavorite) Text(text = " ★")
+                if (isVip) Text(text = " VIP")
                 if (conv.isMuted(now)) Text(text = " \uD83D\uDD15")
                 if (conv.ttlSeconds > 0) Text(text = " \u23F1")
             }
