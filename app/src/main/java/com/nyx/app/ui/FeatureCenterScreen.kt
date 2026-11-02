@@ -489,31 +489,69 @@ fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGrou
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     if (!parentLiveEnabled) {
-                        Text("الميزة مجهزة في المشروع لكنها مقفولة افتراضيًا لحين اعتماد الفريق القانوني وإعداد خادم TURN. لا يمكن إنشاء طلب أو تشغيل أي حساس حاليًا.", color = MaterialTheme.colorScheme.error)
+                        Text("روابط ولي الأمر والإشراف الأساسي متاحان. جلسات الكاميرا والمايك المباشرة تنتظر إعداد خادم TURN آمن.")
                     } else {
-                        Text("لا يوجد حد زمني أقصى للجلسة. تظل مفتوحة ما دام الطرفان متصلين، وتنتهي عند إيقافها من أي طرف أو مغادرة Nyx للواجهة أو انقطاع اتصال أحد الجهازين.", style = MaterialTheme.typography.bodySmall)
-                        HorizontalDivider()
-                        Text("روابط ولي الأمر", style = MaterialTheme.typography.titleSmall)
-                        LazyColumn(Modifier.height(150.dp)) { items(parentLinks, key = { it.optString("id") }) { link ->
-                            Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
-                                Text("${link.optString("guardian_username")} ← ${link.optString("child_username")} · ${link.optString("status")}")
-                                val isGuardian = link.optString("guardian_username") == container.prefs.username
-                                if (isGuardian && link.optString("status") == "active") {
+                        Text("لا يوجد حد زمني أقصى للجلسة. تنتهي عند إيقافها من أي طرف أو مغادرة Nyx للواجهة أو انقطاع اتصال أحد الجهازين.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    HorizontalDivider()
+                    Text("إرسال طلب ربط ولي أمر", style = MaterialTheme.typography.titleSmall)
+                    OutlinedTextField(childUsername, { childUsername = it }, label = { Text("اسم مستخدم حساب الابن") }, modifier = Modifier.fillMaxWidth())
+                    Button(onClick = { scope.launch {
+                        try {
+                            container.api.call("POST", "/v1/parent-links", JSONObject().put("child_username", childUsername.trim()))
+                            childUsername = ""
+                            loadParentLinks()
+                            notice = "تم إرسال طلب الربط. يجب أن يقبله صاحب الحساب الآخر."
+                        } catch (e: Exception) { notice = e.message ?: "تعذر إرسال طلب الربط" }
+                    } }, enabled = childUsername.isNotBlank()) { Text("إرسال طلب الربط") }
+                    HorizontalDivider()
+                    Text("طلبات وروابط الإشراف", style = MaterialTheme.typography.titleSmall)
+                    LazyColumn(Modifier.height(230.dp)) { items(parentLinks, key = { it.optString("id") }) { link ->
+                        Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                            Text("${link.optString("guardian_username")} ← ${link.optString("child_username")} · ${link.optString("status")}")
+                            val isGuardian = link.optString("guardian_username") == container.prefs.username
+                            val isChild = link.optString("child_username") == container.prefs.username
+                            if (isChild && link.optString("status") == "pending") {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    TextButton(onClick = { scope.launch { try {
+                                        container.api.call("POST", "/v1/parent-links/${link.optString("id")}/respond", JSONObject().put("action", "accept"))
+                                        loadParentLinks()
+                                        notice = "تم قبول طلب الربط. يظل الاطلاع على بيانات الحساب متوقفًا حتى التحقق من صفة ولي الأمر."
+                                    } catch (e: Exception) { notice = e.message ?: "تعذر قبول طلب الربط" } } }) { Text("قبول الربط") }
+                                    TextButton(onClick = { scope.launch { try {
+                                        container.api.call("POST", "/v1/parent-links/${link.optString("id")}/respond", JSONObject().put("action", "reject"))
+                                        loadParentLinks()
+                                        notice = "تم رفض طلب الربط."
+                                    } catch (e: Exception) { notice = e.message ?: "تعذر رفض طلب الربط" } } }) { Text("رفض") }
+                                }
+                            }
+                            if (isGuardian && link.optString("status") == "active") {
+                                if (!link.isNull("guardian_verified_at")) {
+                                    TextButton(onClick = { scope.launch { try {
+                                        loadParentChildOverview(link.optString("id"), link.optString("child_id"))
+                                    } catch (e: Exception) { notice = e.message ?: "تعذر تحميل نشاط الحساب المرتبط" } } }) { Text("عرض نشاط الحساب المرتبط") }
+                                } else {
+                                    Text("بانتظار تحقق Super Admin من صفة ولي الأمر قبل إتاحة بيانات الحساب.", style = MaterialTheme.typography.bodySmall)
+                                }
+                                if (parentLiveEnabled && !link.isNull("guardian_verified_at")) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         TextButton(onClick = { scope.launch { try {
                                             container.api.call("POST", "/v1/parent-links/${link.optString("id")}/children/${link.optString("child_id")}/live-sessions", JSONObject().put("media_mode", "audio_video"))
-                                            loadParentLiveData(); notice = "تم إرسال طلب الكاميرا والمايك. لن يبدأ البث قبل موافقة القاصر."
+                                            loadParentLiveData()
+                                            notice = "تم إرسال طلب الكاميرا والمايك. لن يبدأ البث قبل موافقة صاحب الجهاز ومنح أذونات Android."
                                         } catch (e: Exception) { notice = e.message ?: "تعذر إرسال الطلب" } } }) { Text("طلب كاميرا + مايك") }
                                         TextButton(onClick = { scope.launch { try {
                                             container.api.call("POST", "/v1/parent-links/${link.optString("id")}/children/${link.optString("child_id")}/live-sessions", JSONObject().put("media_mode", "audio"))
-                                            loadParentLiveData(); notice = "تم إرسال طلب المايك فقط؛ ينتظر موافقة القاصر."
+                                            loadParentLiveData()
+                                            notice = "تم إرسال طلب المايك فقط؛ ينتظر موافقة صاحب الجهاز."
                                         } catch (e: Exception) { notice = e.message ?: "تعذر إرسال الطلب" } } }) { Text("طلب مايك فقط") }
                                     }
                                 }
                             }
-                            HorizontalDivider()
-                        } }
-
+                        }
+                        HorizontalDivider()
+                    } }
+                    if (parentLiveEnabled) {
                         if (parentLiveRequests.isNotEmpty()) {
                             Text("طلبات وصلت لهذا الجهاز", style = MaterialTheme.typography.titleSmall)
                             LazyColumn(Modifier.height(150.dp)) { items(parentLiveRequests, key = { it.optString("id") }) { request ->
@@ -523,7 +561,7 @@ fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGrou
                                     Row {
                                         TextButton(onClick = {
                                             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                                                notice = "البث المباشر يتطلب Android 12 أو أحدث لضمان ظهور مؤشرات الخصوصية الأصلية للكاميرا والمايك."
+                                                notice = "البث المباشر يتطلب Android 12 أو أحدث لإظهار مؤشرات الخصوصية الأصلية للكاميرا والمايك."
                                             } else scope.launch { try {
                                                 container.api.call("POST", "/v1/parent-live/${request.optString("id")}/respond", JSONObject().put("action", "accept"))
                                                 pendingChildLiveSession = request
@@ -534,13 +572,13 @@ fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGrou
                                         }) { Text("موافقة وطلب أذونات Android") }
                                         TextButton(onClick = { scope.launch { try {
                                             container.api.call("POST", "/v1/parent-live/${request.optString("id")}/respond", JSONObject().put("action", "reject"))
-                                            loadParentLiveData(); notice = "تم رفض طلب الإشراف."
+                                            loadParentLiveData()
+                                            notice = "تم رفض طلب الإشراف."
                                         } catch (e: Exception) { notice = e.message ?: "تعذر رفض الطلب" } } }) { Text("رفض") }
                                     }
                                 } }
                             } }
                         }
-
                         Text("الجلسات الحالية", style = MaterialTheme.typography.titleSmall)
                         LazyColumn(Modifier.height(150.dp)) { items(parentLiveSessions, key = { it.optString("id") }) { session ->
                             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
@@ -583,7 +621,7 @@ fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGrou
                         } }
                     }
                     HorizontalDivider()
-                    Text("طلبات وروابط الإشراف المسجلة", style = MaterialTheme.typography.titleSmall)
+                    Text("روابط الإشراف المسجلة", style = MaterialTheme.typography.titleSmall)
                     LazyColumn(Modifier.height(110.dp)) { items(parentLinks, key = { it.optString("id") }) { link ->
                         Text("${link.optString("guardian_username")} ← ${link.optString("child_username")} · ${link.optString("status")}")
                     } }
@@ -728,7 +766,17 @@ fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGrou
                                 LazyColumn(Modifier.height(120.dp)) { items(parentAdminLinks, key = { it.optString("id") }) { link ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                         Text("${link.optString("guardian_username")} ← ${link.optString("child_username")} · ${link.optString("status")}")
-                                        if (link.optString("status") == "active" && link.isNull("guardian_verified_at")) Text("التحقق مؤجل لحين اعتماد إجراءات التحقق القانونية.", style = MaterialTheme.typography.bodySmall)
+                                        if (link.optString("status") == "active" && link.isNull("guardian_verified_at")) {
+                                            TextButton(onClick = { scope.launch { try {
+                                                container.api.call("POST", "/v1/admin/parent-links/${link.optString("id")}/verify", JSONObject().put("verified", true))
+                                                loadAdmin()
+                                                notice = "تم توثيق صفة ولي الأمر. لا تضغط إلا بعد مراجعة مستندات الهوية والصلة."
+                                            } catch (e: Exception) { notice = e.message ?: "تعذر توثيق صفة ولي الأمر" } } }) {
+                                                Text("تأكيد بعد مراجعة مستندات الهوية")
+                                            }
+                                        } else if (!link.isNull("guardian_verified_at")) {
+                                            Text("تم التحقق من صفة ولي الأمر.", style = MaterialTheme.typography.bodySmall)
+                                        }
                                     }
                                 } }
                                 Text("حسابات المستخدمين", style = MaterialTheme.typography.titleSmall)
