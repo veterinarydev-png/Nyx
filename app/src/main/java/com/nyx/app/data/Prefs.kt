@@ -227,7 +227,7 @@ class Prefs(context: Context) {
         _ghostMode = false
         _hideNotificationContent = false
         lockEnabled = false
-        biometricEnabled = false
+        _biometricEnabled = false
         screenProtection = Rules.DEFAULT_SCREEN_PROTECTION
         serverUrl = ""
         accountUsername = ""
