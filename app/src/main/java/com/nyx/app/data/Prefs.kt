@@ -167,8 +167,8 @@ class Prefs(context: Context) {
     // ---- app lock ----
     var lockEnabled by mutableStateOf(sp.contains("pin_hash"))
         private set
-    var biometricEnabled by mutableStateOf(sp.getBoolean("biometric", false))
-        private set
+    private var _biometricEnabled by mutableStateOf(sp.getBoolean("biometric", false))
+    val biometricEnabled: Boolean get() = _biometricEnabled
 
     val pinSalt: String? get() = sp.getString("pin_salt", null)
     val pinHash: String? get() = sp.getString("pin_hash", null)
@@ -190,11 +190,11 @@ class Prefs(context: Context) {
             .putBoolean("biometric", false)
             .apply()
         lockEnabled = false
-        biometricEnabled = false
+        _biometricEnabled = false
     }
 
     fun setBiometricEnabled(v: Boolean) {
-        biometricEnabled = v
+        _biometricEnabled = v
         sp.edit().putBoolean("biometric", v).apply()
     }
 
