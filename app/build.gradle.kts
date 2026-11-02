@@ -1,0 +1,82 @@
+plugins {
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+}
+
+val appVersion = "0.3.0"
+
+// Release signing comes from environment variables (set by the GitHub Actions release workflow).
+val nyxKeystorePath: String? = providers.environmentVariable("NYX_KEYSTORE_PATH").orNull
+fun buildConfigSecret(name: String): String = providers.environmentVariable(name).orElse("").get()
+    .replace("\\", "\\\\").replace("\"", "\\\"")
+
+android {
+    namespace = "com.nyx.app"
+    compileSdk = 37
+
+    defaultConfig {
+        applicationId = "com.nyx.app"
+        minSdk = 26
+        targetSdk = 36
+        // versionCode grows with every CI run so updates always install over older builds.
+        versionCode = providers.environmentVariable("GITHUB_RUN_NUMBER").map { it.toInt() }.getOrElse(1)
+        versionName = appVersion
+
+        buildConfigField("String", "APP_VERSION", "\"$appVersion\"")
+        buildConfigField("String", "DEFAULT_SERVER_URL", "\"https://nyx-server.nyxapp.workers.dev\"")
+        buildConfigField("String", "FIREBASE_API_KEY", "\"${buildConfigSecret("NYX_FIREBASE_API_KEY")}\"")
+        buildConfigField("String", "FIREBASE_APP_ID", "\"${buildConfigSecret("NYX_FIREBASE_APP_ID")}\"")
+        buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${buildConfigSecret("NYX_FIREBASE_PROJECT_ID")}\"")
+        buildConfigField("String", "FIREBASE_SENDER_ID", "\"${buildConfigSecret("NYX_FIREBASE_SENDER_ID")}\"")
+    }
+
+    signingConfigs {
+        if (nyxKeystorePath != null) {
+            create("release") {
+                storeFile = file(nyxKeystorePath)
+                storePassword = providers.environmentVariable("NYX_KEYSTORE_PASSWORD").get()
+                keyAlias = providers.environmentVariable("NYX_KEY_ALIAS").get()
+                keyPassword = providers.environmentVariable("NYX_KEY_PASSWORD").get()
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
+            signingConfigs.findByName("release")?.let { signingConfig = it }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
+}
+
+dependencies {
+    implementation(platform(libs.androidx.compose.bom))
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.material3)
+    implementation(libs.androidx.compose.material.icons.core)
+    implementation(libs.androidx.compose.material.icons.extended)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.messaging)
+    implementation(libs.webrtc.android)
+
+    testImplementation(libs.junit)
+}

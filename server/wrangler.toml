@@ -1,0 +1,18 @@
+name = "nyx-server"
+main = "src/index.js"
+compatibility_date = "2026-11-02"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "nyx-db"
+# Dedicated Nyx D1 database provisioned in the connected Cloudflare account.
+database_id = "095c7a1f-90f3-408c-a1c2-807b07f95a1f"
+migrations_dir = "migrations"
+
+# R2 binding is added by deploy-server.yml only after the account has R2 enabled.
+# Without it, the Worker still runs; media endpoints return HTTP 503 until R2 is enabled.
+
+# Parental supervision is legally approved. Live audio/video stays off until secure TURN credentials are configured.
+[vars]
+PARENTAL_FEATURE_ENABLED = "true"
+PARENTAL_LIVE_MEDIA_ENABLED = "false"

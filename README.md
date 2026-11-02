@@ -1,0 +1,95 @@
+# Nyx
+
+منصة Android مزدوجة تجمع بين **Nyx Messenger** و**Nyx Parental Control / Family** في تطبيق واحد، لخدمة مستخدمي المراسلة والأسر/الأوصياء. (`com.nyx.app`). الـ zip ده فيه: الملفات المرجعية + تطبيق شغال **على الجهاز بدون سيرفر** + خط البناء على GitHub Actions.
+
+> قرار 2026-11-02: من غير Supabase. السيرفر الحالي Cloudflare Worker + D1 في مجلد `server/`، والتطبيق بيشتغل محليًا أو متصل بالسيرفر. الميزات الجماعية والوسائط والإشعارات والإدارة تحتاج نشر السيرفر وإعداد R2/Firebase كما هو موضح في المستندات. تفاصيل ما اتبنى وما لم يُبنَ: `docs/04-feature-coverage.md`، وقرارات الأمن والإدارة والإشراف الأبوي: `docs/05-security-and-admin-decisions.md`.
+> تحديث النشر 2026-11-02: تم نشر Worker باسم `nyx-server` على `https://nyx-server.nyxapp.workers.dev` وربطه بقاعدة D1 المستقلة `nyx-db` (Region EEUR)، وتم تطبيق الـ8 migrations والتحقق من سجلّها. التطبيق يملأ عنوان السيرفر تلقائيًا في شاشة الإعدادات. R2 وFirebase/FCM مؤجلان عمدًا؛ بقية API تعمل مع تعطيل الوسائط والإشعارات الفورية لحين التهيئة. مشروعات Supabase الأخرى ليست جزءًا من Nyx.
+
+## اللي في الـ zip
+
+| المسار | الوظيفة |
+| --- | --- |
+| `docs/01-nyx-reference-v2.md` | المرجع النهائي v2 (الـ "إيه") |
+| `docs/02-nyx-review-and-plan.md` | المراجعة والخطة (الـ "إزاي") |
+| `docs/03-open-items.md` | التناقضات والبنود المفتوحة وقايمة المرحلة 0 |
+| `docs/04-feature-coverage.md` | خريطة بند بند: إيه اتبنى وإيه ناقص ولماذا |
+| `docs/05-security-and-admin-decisions.md` | حدود تسجيل الدخول والجلسات وأدوار Super Admin/Admin والإشراف الأبوي الجديد |
+| `docs/06-major-features-implementation.md` | ما نُفذ في المجموعات والوسائط والبلاغات والإدارة والإشعارات ومتطلبات التشغيل |
+| `app/` | تطبيق Kotlin + Compose + Material 3: موافقة الشروط (مؤقتة) ← ملف شخصي ← قفل PIN/بصمة ← قائمة محادثات + شات (رسائل محفوظة) + إعدادات + مسح طارئ، مع حماية شاشة إلزامية وعربي/إنجليزي RTL |
+| `gradle/libs.versions.toml` | كل الإصدارات في مكان واحد |
+| `.github/workflows/android.yml` | بناء APK تجريبي (debug) + اختبارات الوحدة مع كل push |
+| `.github/workflows/release.yml` | بناء APK موقّع (release + R8) يدويًا |
+| `.github/workflows/deploy-server.yml` | نشر السيرفر على Cloudflare يدويًا |
+| `server/` | السيرفر (Worker + D1) وشرح النشر في `server/README.md` |
+
+## إنشاء مستودع GitHub جديد
+
+اتبع ملف `docs/11-github-first-upload.md`؛ جهزت الحزمة لتُرفع من جذر المستودع مباشرة. أنشئ مستودعًا باسم `Nyx` واجعله **Private**، ثم ارفع محتويات الحزمة إلى فرع `main`. لا ترفع ملف ZIP نفسه إلى المستودع ولا تضع أي مفاتيح أو كلمات مرور داخل Git.
+
+بعد أول `push` سيبدأ Workflow بناء Debug APK والاختبارات تلقائيًا.
+
+## الـ APK الموقّع (release)
+
+1. من Codespaces ولّد مفتاح التوقيع (مرة واحدة):
+   ```bash
+   keytool -genkeypair -v -keystore nyx-release.jks -alias nyx \
+     -keyalg RSA -keysize 4096 -validity 10000
+   base64 -w0 nyx-release.jks
+   ```
+2. في الـ repo: Settings ← Secrets and variables ← Actions ← أضف:
+   `KEYSTORE_BASE64` (ناتج base64) و `KEYSTORE_PASSWORD` و `KEY_ALIAS` (nyx) و `KEY_PASSWORD`.
+3. Actions ← **Release APK (signed)** ← Run workflow ← نزّل `nyx-release-apk` (فيه الـ APK و SHA256SUMS و mapping.txt).
+
+⚠️ احتفظ بملف `.jks` في مكانين منفصلين خارج الإنترنت. لو ضاع مش هتقدر تحدّث التطبيق على الأجهزة اللي عليها النسخة. ممنوع يتعمله commit (الـ `.gitignore` بيمنعه).
+
+## جرّب بعد التثبيت
+
+1. وافق على الشروط المؤقتة ← أنشئ ملفك (اسم + username) ← هتلاقي "الرسائل المحفوظة".
+2. اكتب رسالة، واضغط عليها ضغطة طويلة: رد / نسخ / تفاعل / نجمة / تعديل (15 دقيقة) / حذف.
+3. اضغط ضغطة طويلة على المحادثة في القايمة: تثبيت / أرشفة / كتم / رسائل مؤقتة.
+4. من الإعدادات: القفل بـ PIN والبصمة، والثيم، وزرار الطوارئ.
+5. نسخة الـ debug فيها زرار "+" ← "إضافة محادثة تجريبية" عشان تجرّب شكل المحادثة مع طرف تاني.
+6. **حماية الشاشة:** مفعّلة دائمًا. `FLAG_SECURE` يمنع التقاط محتوى Nyx في لقطات الشاشة وتسجيل/مشاركة الشاشة على الأجهزة المدعومة، ويظهر كارت Nyx أسود في Recents. في تقسيم الشاشة يظل جزء Nyx محميًا حتى لو التطبيق الآخر يسمح بالتصوير؛ لا يمكن لـ Nyx تعطيل التصوير عن التطبيق الآخر أو منع كاميرا خارجية أو تجاوزات الأجهزة المعدّلة.
+
+## هوية المنتج: Messenger + Parental Control
+
+Nyx منتج بمسارين مستقلين داخل تطبيق واحد: مراسلة يومية للجمهور العام، وأدوات إشراف أسري للآباء والأوصياء والحسابات المرتبطة. استخدام المراسلة لا يتطلب تفعيل الإشراف الأسري. راجع `docs/09-product-positioning.md`.
+
+## الميزات الجماعية والوسائط والإدارة
+
+تمت إضافة أساس المجموعات وإدارة الأعضاء والرسائل والمرفقات والبلاغات ولوحة Admin/Super Admin وFCM. راجع `docs/06-major-features-implementation.md` لإعداد Cloudflare R2 وFirebase. الإشراف الأبوي يبقى مقفولًا حتى اعتماد الفريق القانوني.
+
+## الاتصال بالسيرفر
+
+1. عنوان السيرفر الحالي مضبوط تلقائيًا: `https://nyx-server.nyxapp.workers.dev`.
+2. في التطبيق: الإعدادات ← السيرفر ← تأكد من العنوان ← إنشاء حساب (كلمة مرور 8 أحرف على الأقل). يمكن تغييره يدويًا عند الحاجة.
+3. على جهاز تاني اعمل نفس الشيء بـ username مختلف، وبعدين زرار "+" ← اكتب username الطرف التاني ← إرسال الطلب.
+4. الطرف التاني يقبل من أعلى المحادثة، وبعدها ابدأوا الشات.
+
+## ملاحظات
+
+- لم يتم إجراء اختبار قبول على هاتف حقيقي أو اختبار جهازين فعليًا بعد. نجاح CI وبناء APK لا يغني عن تجربة التسجيل والمراسلة والمجموعات على أجهزة فعلية.
+- الإصدارات (Kotlin 2.4.20 / AGP 9.3.2 / Compose BOM 2026.09.00) اتأكدت يوم 2026-11-01؛ مكتبات androidx الصغيرة متثبّتة على إصدارات معروفة وتتحدّث لاحقًا.
+
+## Major features and current verification
+
+- Current feature coverage: `docs/04-feature-coverage.md`
+- Security, Super Admin and Admin decisions: `docs/05-security-and-admin-decisions.md`
+- Implemented large features and required external setup: `docs/06-major-features-implementation.md`
+- Local verification, deployment setup and acceptance tests: `docs/07-qa-and-handoff.md`
+
+The Worker is deployed at `https://nyx-server.nyxapp.workers.dev` and is bound to the Nyx D1 database. All eight D1 migrations are applied. R2 media storage and Firebase/FCM remain intentionally deferred. Parental supervision remains disabled on the Worker until legal approval. Device-to-device acceptance testing is still required.
+
+
+## Parental live camera/microphone (disabled pending legal approval)
+
+See [`docs/08-parental-live-media.md` و`docs/09-product-positioning.md`](docs/08-parental-live-media.md). The live flow requires the child to accept on their own device, grant Android camera/microphone permissions, and explicitly start the foreground session. Both `PARENTAL_FEATURE_ENABLED` and `PARENTAL_LIVE_MEDIA_ENABLED` remain `false` by default. A configured TURN relay is required; there is no remote or hidden sensor activation.
+
+
+## تحديث جلسة الإشراف المباشر
+
+لا يوجد حد زمني ثابت لجلسة الكاميرا/المايك. يستمر الاتصال ما دام الطرفان متصلين؛ لكل طرف heartbeat مستقل، وتنتهي الجلسة بعد 90 ثانية من توقف أحدهما عن الاتصال. لا يرسم Nyx مؤشر بث إضافيًا داخل الواجهة ويعتمد على مؤشرات الخصوصية الأصلية في Android 12+؛ لا تتاح جلسات البث على إصدارات Android الأقدم. يظل طلب القاصر وأذونات Android شرطين إلزاميين، وتظل الميزة مقفولة على Worker حتى اعتماد الفريق القانوني وإعداد TURN.
+
+## Firebase / FCM setup
+
+لإعداد الإشعارات خطوة بخطوة من الهاتف، افتح `docs/12-firebase-setup-ar.md`. لا يلزم رفع `google-services.json` للمستودع في تصميم Nyx الحالي؛ استخرج منه أربعة معرفات غير سرية نسبيًا وضعها في GitHub Actions Secrets، وضع مفتاح حساب الخدمة منفصلًا كسرّ للخادم فقط.
