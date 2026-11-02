@@ -11,6 +11,7 @@ import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import com.nyx.app.MainActivity
 import com.nyx.app.NyxApplication
+import com.nyx.app.domain.Rules
 import com.nyx.app.R
 
 class NyxMessagingService : FirebaseMessagingService() {
@@ -27,14 +28,20 @@ class NyxMessagingService : FirebaseMessagingService() {
         val scopeId = if (groupId.isNotBlank()) groupId else conversationId
         val localPrefs = getSharedPreferences("nyx_prefs", MODE_PRIVATE)
         val owner = localPrefs.getString("account_username", "").orEmpty()
+        val serverUrl = localPrefs.getString("server_url", "").orEmpty()
+        val scopedOwner = if (owner.isNotBlank() && serverUrl.isNotBlank()) {
+            Rules.chatDataScope(serverUrl, owner)
+        } else {
+            "device"
+        }
         val hideContent = localPrefs.getBoolean("hide_notif_content", false)
         if (owner.isNotBlank() && scopeId.isNotBlank()) {
-            val prefix = "scope_${owner}_${scopeType}_${scopeId}_"
+            val prefix = "scope_" + scopedOwner + "_" + scopeType + "_" + scopeId + "_"
             val mutedUntil = localPrefs.getLong(prefix + "muted_until", 0L)
             if (mutedUntil > System.currentTimeMillis()) return
         }
         val vip = owner.isNotBlank() && scopeId.isNotBlank() &&
-            localPrefs.getBoolean("scope_${owner}_${scopeType}_${scopeId}_vip", false)
+            localPrefs.getBoolean("scope_" + scopedOwner + "_" + scopeType + "_" + scopeId + "_vip", false)
         val channelId = if (vip) {
             "nyx_vip_" + scopeId.filter { it.isLetterOrDigit() }.take(28)
         } else {
