@@ -1,5 +1,8 @@
 package com.nyx.app.domain
 
+import java.security.MessageDigest
+import java.util.Locale
+
 /** Pure business rules (no Android imports) so they can be unit-tested on the JVM. */
 object Rules {
     /** Placeholder terms version until the legal team provides the real text. */
@@ -24,6 +27,19 @@ object Rules {
     fun isValidPin(value: String): Boolean = value.length in 4..8 && value.all { it in '0'..'9' }
 
     fun normalizeServerUrl(value: String): String = value.trim().trimEnd('/')
+
+    /**
+     * Stable, non-reversible local database partition for a server account.
+     * A username on a different server must never share the same local chat cache.
+     */
+    fun chatDataScope(serverUrl: String, username: String): String {
+        val identity = normalizeServerUrl(serverUrl).lowercase(Locale.ROOT) +
+            "\u0000" + username.trim().lowercase(Locale.ROOT)
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(identity.toByteArray(Charsets.UTF_8))
+        val hex = digest.joinToString("") { byte -> "%02x".format(byte) }
+        return "account_$hex"
+    }
 
     fun isValidServerUrl(value: String): Boolean {
         val v = normalizeServerUrl(value)
