@@ -177,7 +177,7 @@ class Prefs(context: Context) {
 
     // ---- per-account chat/group controls ----
     private fun scopeKey(scopeType: String, scopeId: String, name: String): String {
-        val owner = accountUsername.ifBlank { username }
+        val owner = localChatScope
         val safeType = scopeType.filter { it.isLetterOrDigit() || it == '_' }
         val safeId = scopeId.filter { it.isLetterOrDigit() || it == '-' || it == '_' }
         return "scope_${owner}_${safeType}_${safeId}_${name}"
