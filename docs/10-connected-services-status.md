@@ -103,7 +103,7 @@
 
 ## الخطوات المتبقية بعد الدمج
 
-1. تشغيل Workflow Deploy server (Cloudflare) يدويًا من main بعد التأكد من أسرار Cloudflare؛ هذا يطبق تحديث قاطع TURN على Worker المنشور.
+1. لا يلزم إعادة نشر قاطع TURN؛ Worker v9 يتضمنه بالفعل. شغّل Workflow النشر مجددًا بعد تفعيل R2 أو إضافة أسرار خدمة معتمدة، مع إبقاء البث الحي مغلقًا.
 2. إبقاء PARENTAL_LIVE_MEDIA_ENABLED=false حتى إضافة أسرار TURN الثلاثة والتحقق من استعلام الاستخدام والتجديد وإيقاف الجلسة على جهازين.
 3. تفعيل R2 من Cloudflare Dashboard ثم ربط MEDIA_BUCKET وإعادة نشر Worker.
 4. إعداد Firebase Android وWorker service-account secrets، ثم اختبار Push على جهازين.
