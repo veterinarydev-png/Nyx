@@ -92,8 +92,8 @@ private fun MainFlow(container: AppContainer) {
                 stack = when (destination) {
                     "chats" -> "home"
                     "groups" -> "features/groups"
-                    "nearby" -> "nearby"
-                    "security" -> "security"
+                    "nearby" -> stack + "|nearby"
+                    "security" -> stack + "|security"
                     else -> "settings"
                 }
             },

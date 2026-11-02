@@ -28,8 +28,6 @@ class OnlineService(
             .put("birth_date", birthDate.trim())
             .put("device_name", deviceLabel())
             .put("platform", "android")
-            .put("device_name", deviceLabel())
-            .put("platform", "android")
         val r = api.call("POST", "/v1/register", body, baseUrl = base)
         prefs.saveSession(base, r.getString("token"), username)
         sync.syncOnce()
@@ -37,7 +35,6 @@ class OnlineService(
     suspend fun login(url: String, username: String, password: String) {
         val base = Rules.normalizeServerUrl(url)
         val body = JSONObject().put("username", username).put("password", password)
-            .put("device_name", deviceLabel()).put("platform", "android")
             .put("device_name", deviceLabel()).put("platform", "android")
         val r = api.call("POST", "/v1/login", body, baseUrl = base)
         prefs.saveSession(base, r.getString("token"), username)

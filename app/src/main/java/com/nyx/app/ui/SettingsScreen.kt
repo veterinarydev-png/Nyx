@@ -200,15 +200,17 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(onClick = { scope.launch { container.sync.syncOnce() } }) {
                         Text(stringResource(R.string.sync_now))
                     }
-                    TextButton(onClick = { onNavigateMain("security") }) { Text("الأجهزة والاسترداد") }
-                    TextButton(onClick = { onNavigateMain("nearby") }) { Text("Nearby") }
                     TextButton(onClick = { scope.launch { container.online.logout(container.currentPushToken) } }) {
                         Text(stringResource(R.string.log_out))
                     }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { onNavigateMain("security") }) { Text("الأجهزة والاسترداد") }
+                    TextButton(onClick = { onNavigateMain("nearby") }) { Text("Nearby") }
                 }
             } else {
                 Text(
@@ -267,7 +269,6 @@ fun SettingsScreen(
             initialBirthDate = myBirthDate,
             onDismiss = { accountDetailsOpen = false },
             onSave = { email, phone, birth ->
-                container.online.updateAccountProfile(email, phone, birth)
                 myEmail = email.trim().lowercase()
                 myPhone = phone.trim()
                 myBirthDate = birth.trim()
