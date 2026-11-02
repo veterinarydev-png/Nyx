@@ -23,6 +23,7 @@ android {
         versionName = appVersion
 
         buildConfigField("String", "APP_VERSION", "\"$appVersion\"")
+        buildConfigField("String", "DEFAULT_SERVER_URL", "\"https://nyx-server.nyxapp.workers.dev\"")
         buildConfigField("String", "FIREBASE_API_KEY", "\"${buildConfigSecret("NYX_FIREBASE_API_KEY")}\"")
         buildConfigField("String", "FIREBASE_APP_ID", "\"${buildConfigSecret("NYX_FIREBASE_APP_ID")}\"")
         buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${buildConfigSecret("NYX_FIREBASE_PROJECT_ID")}\"")
