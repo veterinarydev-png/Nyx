@@ -85,7 +85,7 @@ class AppContainer(app: Context) {
     @Volatile var currentPushToken: String? = null
         private set
     val prefs = Prefs(app)
-    private val local = LocalChatRepository(app, NyxDb(app))
+    private val local = LocalChatRepository(app, NyxDb(app)) { prefs.localChatScope }
     val chats: ChatRepository = local
     val session = SessionState(prefs)
 
