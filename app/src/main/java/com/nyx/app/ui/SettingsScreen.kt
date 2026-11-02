@@ -48,7 +48,11 @@ import com.nyx.app.security.PinHasher
 import kotlinx.coroutines.launch
 
 @Composable
-fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
+fun SettingsScreen(
+    container: AppContainer,
+    onBack: () -> Unit,
+    onNavigateMain: (String) -> Unit = {},
+) {
     val prefs = container.prefs
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -63,6 +67,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
 
     Scaffold(
         topBar = { NyxTopBar(title = stringResource(R.string.settings), onBack = onBack) },
+        bottomBar = { NyxBottomBar("settings", onNavigateMain) },
     ) { inner ->
         Column(
             modifier = Modifier
