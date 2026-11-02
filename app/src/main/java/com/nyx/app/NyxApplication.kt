@@ -135,8 +135,10 @@ class AppContainer(app: Context) {
 
     /** Emergency button: wipes messages, profile, PIN and settings, then returns to the first screen. */
     suspend fun emergencyWipe() {
-        chats.wipe()
-        prefs.clearAll()
-        session.reset()
+        sync.withSessionChange {
+            chats.wipe()
+            prefs.clearAll()
+            session.reset()
+        }
     }
 }
