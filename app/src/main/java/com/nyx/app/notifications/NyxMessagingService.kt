@@ -27,6 +27,7 @@ class NyxMessagingService : FirebaseMessagingService() {
         val scopeId = if (groupId.isNotBlank()) groupId else conversationId
         val localPrefs = getSharedPreferences("nyx_prefs", MODE_PRIVATE)
         val owner = localPrefs.getString("account_username", "").orEmpty()
+        val hideContent = localPrefs.getBoolean("hide_notif_content", false)
         if (owner.isNotBlank() && scopeId.isNotBlank()) {
             val prefix = "scope_${owner}_${scopeType}_${scopeId}_"
             val mutedUntil = localPrefs.getLong(prefix + "muted_until", 0L)
@@ -68,10 +69,12 @@ class NyxMessagingService : FirebaseMessagingService() {
             "parent_live_ended" -> "انتهت جلسة الإشراف المباشر."
             else -> "عندك نشاط جديد"
         }
+        val contentTitle = if (hideContent) "Nyx" else message.notification?.title ?: "Nyx"
+        val contentText = if (hideContent) "عندك نشاط جديد" else message.notification?.body ?: fallback
         val notification = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(message.notification?.title ?: "Nyx")
-            .setContentText(message.notification?.body ?: fallback)
+            .setContentTitle(contentTitle)
+            .setContentText(contentText)
             .setContentIntent(pending)
             .setAutoCancel(true)
             .setPriority(if (vip) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_DEFAULT)
