@@ -100,7 +100,7 @@ class ParentLiveRtcEngine(
                 servers.add(builder.createIceServer())
             }
         }
-        if (servers.isEmpty()) error("خادم TURN غير مضبوط؛ لا يمكن بدء بث آمن")
+        if (servers.isEmpty()) error("البث المباشر غير متاح حاليًا. حاول مرة أخرى لاحقًا.")
         val config = PeerConnection.RTCConfiguration(servers).apply {
             iceTransportsType = PeerConnection.IceTransportsType.RELAY
             sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN
