@@ -56,13 +56,14 @@ Server-side checks bind every operation to the guardian/child IDs in the verifie
 
 ## Build and test gates still required
 
-- Build Android in GitHub Actions; this workspace did not have Gradle or the project wrapper, so the Android compilation has not been verified here.
-- Deploy and test the D1 migration `0007_parental_live_supervision.sql`.
-- Provision and test TURN over UDP and TCP/TLS from at least two mobile networks.
-- Test on at least two real Android devices: accept, reject, deny camera, deny microphone, rotate app, switch app/background, lock screen, end from either side, request expiry, long-running session stability and disconnect/heartbeat expiry, and loss of network.
+- The Android Debug build, unit tests and Worker/migration checks run in GitHub Actions. They do not replace device acceptance tests.
+- The D1 migration chain through `0009_stories` is applied on the current Nyx database.
+- Provision and test Cloudflare Realtime TURN over mobile UDP/TLS networks only after the three TURN secrets are configured.
+- Confirm the usage analytics query returns the single `nyx` product group and that new credentials stop at 850 GB; simulate an analytics failure and confirm it blocks both new sessions and refreshes.
+- Test credential rotation on at least two real Android devices: run longer than 15 minutes, verify each client renews every 5 minutes, verify a denied renewal stops local capture, and verify neither participant can continue after the other side ends or disconnects.
+- Test accept, reject, deny camera, deny microphone, rotate app, switch app/background, lock screen, end from either side, request expiry, long-running session stability and loss of network.
 - Confirm Android 12+ native privacy indicators appear without an in-app duplicate; verify capture stops when the child ends the session, leaves Nyx, or loses signaling for 75 seconds, and the server expires the session after 90 seconds without either participant heartbeat.
-- The basic Family workflow is enabled on the current Worker. Live camera/microphone remains disabled until the above TURN setup and usage guard are working, two-device credential-refresh/stop behavior passes, and the consent/legal requirements are confirmed.
-
+- Live media remains disabled until the legal/consent requirements, TURN credentials, usage guard and two-device tests have been verified.
 
 ## Session duration and system indicators (updated 2 Nov 2026)
 
