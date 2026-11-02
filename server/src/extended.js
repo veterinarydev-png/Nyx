@@ -894,7 +894,7 @@ async function parentLiveIceConfig(env, me, request = null) {
         method: 'POST',
         headers: { 'Authorization': 'Bearer ' + turnToken, 'Content-Type': 'application/json' },
         // Use one product-level identifier so Cloudflare can aggregate all Nyx devices into a single usage group.
-        body: JSON.stringify({ ttl: 86400, customIdentifier: 'nyx' }),
+        body: JSON.stringify({ ttl: 900, customIdentifier: 'nyx' }), // 15-minute credentials are refreshed by the clients every 5 minutes.
       },
     );
   } catch (_) {
