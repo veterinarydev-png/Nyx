@@ -164,7 +164,7 @@ fun FeatureCenterScreen(
         val currentGroup = selectedGroup
         if (uri != null && currentGroup.isNotBlank()) scope.launch {
             try { container.online.sendGroupAttachment(context, currentGroup, uri); loadGroupMessages(currentGroup) }
-            catch (e: Exception) { notice = e.message ?: "تعذر إرسال المرفق" }
+            catch (e: Exception) { notice = userFacingError(e) }
         }
     }
 
@@ -219,7 +219,7 @@ fun FeatureCenterScreen(
                     parentLiveCallEngine = null
                     parentLiveCallSessionId = ""
                     runCatching { container.api.call("POST", "/v1/parent-live/${session.optString("id")}/end", JSONObject()) }
-                    notice = e.message ?: "تعذر بدء البث الآمن؛ تأكد من إعداد خادم TURN."
+                    notice = userFacingError(e)
                 }
             }
             pendingChildLiveSession = null
@@ -346,7 +346,7 @@ fun FeatureCenterScreen(
                 }
                 "admin" -> loadAdmin()
             }
-        } catch (e: Exception) { notice = e.message ?: "تعذر تحميل البيانات" }
+        } catch (e: Exception) { notice = userFacingError(e) }
     }
 
     Scaffold(
@@ -373,7 +373,7 @@ fun FeatureCenterScreen(
                                 container.api.call("POST", "/v1/groups", JSONObject().put("name", groupName).put("description", groupDescription).put("members", names))
                                 groupName = ""; groupDescription = ""; groupMembers = ""; loadGroups()
                                 notice = "تم إنشاء المجموعة"
-                            } catch (e: Exception) { notice = e.message ?: "فشل إنشاء المجموعة" } }
+                            } catch (e: Exception) { notice = userFacingError(e) } }
                         }, enabled = groupName.isNotBlank()) { Text("إنشاء") }
                         HorizontalDivider()
                         Text("مجموعاتي", style = MaterialTheme.typography.titleMedium)
@@ -426,11 +426,11 @@ fun FeatureCenterScreen(
                             if (selectedGroupRole != "owner") TextButton(onClick = { scope.launch { try {
                                 container.api.call("DELETE", "/v1/groups/$selectedGroup/membership")
                                 selectedGroup = ""; groupMessages.clear(); groupMemberItems.clear(); loadGroups(); notice = "غادرت المجموعة"
-                            } catch (e: Exception) { notice = e.message ?: "تعذر مغادرة المجموعة" } } }) { Text("مغادرة") }
+                            } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("مغادرة") }
                             if (selectedGroupRole == "owner") TextButton(onClick = { scope.launch { try {
                                 container.api.call("DELETE", "/v1/groups/$selectedGroup")
                                 selectedGroup = ""; groupMessages.clear(); groupMemberItems.clear(); loadGroups(); notice = "تم حذف المجموعة"
-                            } catch (e: Exception) { notice = e.message ?: "تعذر حذف المجموعة" } } }) { Text("حذف") }
+                            } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("حذف") }
                         }
                         if (selectedGroupRole == "owner" || selectedGroupRole == "admin") {
                             OutlinedTextField(groupEditName, { groupEditName = it }, label = { Text("اسم المجموعة") }, modifier = Modifier.fillMaxWidth())
@@ -438,7 +438,7 @@ fun FeatureCenterScreen(
                             TextButton(onClick = { scope.launch { try {
                                 container.api.call("PUT", "/v1/groups/$selectedGroup", JSONObject().put("name", groupEditName).put("description", groupEditDescription))
                                 selectedGroupName = groupEditName; loadGroups(); notice = "تم تحديث بيانات المجموعة"
-                            } catch (e: Exception) { notice = e.message ?: "تعذر تحديث المجموعة" } } }, enabled = groupEditName.isNotBlank()) { Text("حفظ بيانات المجموعة") }
+                            } catch (e: Exception) { notice = userFacingError(e) } } }, enabled = groupEditName.isNotBlank()) { Text("حفظ بيانات المجموعة") }
                         }
                         Text("الأعضاء", style = MaterialTheme.typography.titleSmall)
                         LazyColumn(Modifier.height(105.dp)) { items(groupMemberItems, key = { it.optString("id") }) { member ->
@@ -450,15 +450,15 @@ fun FeatureCenterScreen(
                                             val action = if (member.optString("role") == "admin") "demote" else "promote"
                                             container.api.call("POST", "/v1/groups/$selectedGroup/members", JSONObject().put("username", member.optString("username")).put("action", action))
                                             loadGroupMembers(selectedGroup)
-                                        } catch (e: Exception) { notice = e.message ?: "تعذر تغيير دور العضو" } } }) { Text(if (member.optString("role") == "admin") "خفض" else "ترقية") }
+                                        } catch (e: Exception) { notice = userFacingError(e) } } }) { Text(if (member.optString("role") == "admin") "خفض" else "ترقية") }
                                         TextButton(onClick = { scope.launch { try {
                                             container.api.call("POST", "/v1/groups/$selectedGroup/members", JSONObject().put("username", member.optString("username")).put("action", "remove"))
                                             loadGroupMembers(selectedGroup)
-                                        } catch (e: Exception) { notice = e.message ?: "تعذر إزالة العضو" } } }) { Text("إزالة") }
+                                        } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("إزالة") }
                                         TextButton(onClick = { scope.launch { try {
                                             container.api.call("POST", "/v1/groups/$selectedGroup/members", JSONObject().put("username", member.optString("username")).put("action", "transfer_owner"))
                                             loadGroupMembers(selectedGroup); loadGroups(); notice = "تم نقل ملكية المجموعة"
-                                        } catch (e: Exception) { notice = e.message ?: "تعذر نقل الملكية" } } }) { Text("نقل الملكية") }
+                                        } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("نقل الملكية") }
                                     }
                                 }
                             }
@@ -472,7 +472,7 @@ fun FeatureCenterScreen(
                                             Text("📎 مرفق · اضغط للفتح", color = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.clickable { scope.launch {
                                                     try { container.online.downloadAttachment(context, msg.optString("media_id")) }
-                                                    catch (e: Exception) { Toast.makeText(context, e.message ?: "تعذر فتح المرفق", Toast.LENGTH_LONG).show() }
+                                                    catch (e: Exception) { Toast.makeText(context, userFacingError(e), Toast.LENGTH_LONG).show() }
                                                 } })
                                         }
                                         if (msg.optString("body").isNotBlank()) Text(msg.optString("body"))
@@ -484,7 +484,7 @@ fun FeatureCenterScreen(
                                                 .put("group_id", selectedGroup)
                                                 .put("group_message_id", msg.optString("id")))
                                             notice = "تم إرسال البلاغ للمراجعة"
-                                        } catch (e: Exception) { notice = e.message ?: "تعذر إرسال البلاغ" } } }) { Text("إبلاغ عن الرسالة") }
+                                        } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("إبلاغ عن الرسالة") }
                                     }
                                 }
                             }
@@ -494,11 +494,11 @@ fun FeatureCenterScreen(
                             TextButton(onClick = { scope.launch { try {
                                 container.api.call("POST", "/v1/groups/$selectedGroup/members", JSONObject().put("username", groupMemberUsername).put("action", "add"))
                                 groupMemberUsername = ""; notice = "تمت إضافة العضو"
-                            } catch (e: Exception) { notice = e.message ?: "تعذرت إضافة العضو" } } }, enabled = groupMemberUsername.isNotBlank()) { Text("إضافة") }
+                            } catch (e: Exception) { notice = userFacingError(e) } } }, enabled = groupMemberUsername.isNotBlank()) { Text("إضافة") }
                             TextButton(onClick = { scope.launch { try {
                                 container.api.call("POST", "/v1/groups/$selectedGroup/members", JSONObject().put("username", groupMemberUsername).put("action", "remove"))
                                 groupMemberUsername = ""; notice = "تمت إزالة العضو"
-                            } catch (e: Exception) { notice = e.message ?: "تعذرت إزالة العضو" } } }, enabled = groupMemberUsername.isNotBlank()) { Text("إزالة") }
+                            } catch (e: Exception) { notice = userFacingError(e) } } }, enabled = groupMemberUsername.isNotBlank()) { Text("إزالة") }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             TextButton(onClick = { groupAttachmentPicker.launch("*/*") }) { Text("إرفاق") }
@@ -506,7 +506,7 @@ fun FeatureCenterScreen(
                             Button(onClick = { scope.launch { try {
                                 container.api.call("POST", "/v1/groups/$selectedGroup/messages", JSONObject().put("client_id", java.util.UUID.randomUUID().toString()).put("body", groupInput))
                                 groupInput = ""; loadGroupMessages(selectedGroup)
-                            } catch (e: Exception) { notice = e.message ?: "فشل الإرسال" } } }, enabled = groupInput.isNotBlank()) { Text("إرسال") }
+                            } catch (e: Exception) { notice = userFacingError(e) } } }, enabled = groupInput.isNotBlank()) { Text("إرسال") }
                         }
                     }
                 }
@@ -552,7 +552,7 @@ fun FeatureCenterScreen(
                             childUsername = ""
                             loadParentLinks()
                             notice = "تم إرسال طلب الربط. يجب أن يقبله صاحب الحساب الآخر."
-                        } catch (e: Exception) { notice = e.message ?: "تعذر إرسال طلب الربط" }
+                        } catch (e: Exception) { notice = userFacingError(e) }
                     } }, enabled = childUsername.isNotBlank()) { Text("إرسال طلب الربط") }
                     HorizontalDivider()
                     Text("طلبات وروابط الإشراف", style = MaterialTheme.typography.titleSmall)
@@ -567,19 +567,19 @@ fun FeatureCenterScreen(
                                         container.api.call("POST", "/v1/parent-links/${link.optString("id")}/respond", JSONObject().put("action", "accept"))
                                         loadParentLinks()
                                         notice = "تم قبول طلب الربط. يظل الاطلاع على بيانات الحساب متوقفًا حتى التحقق من صفة ولي الأمر."
-                                    } catch (e: Exception) { notice = e.message ?: "تعذر قبول طلب الربط" } } }) { Text("قبول الربط") }
+                                    } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("قبول الربط") }
                                     TextButton(onClick = { scope.launch { try {
                                         container.api.call("POST", "/v1/parent-links/${link.optString("id")}/respond", JSONObject().put("action", "reject"))
                                         loadParentLinks()
                                         notice = "تم رفض طلب الربط."
-                                    } catch (e: Exception) { notice = e.message ?: "تعذر رفض طلب الربط" } } }) { Text("رفض") }
+                                    } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("رفض") }
                                 }
                             }
                             if (isGuardian && link.optString("status") == "active") {
                                 if (!link.isNull("guardian_verified_at")) {
                                     TextButton(onClick = { scope.launch { try {
                                         loadParentChildOverview(link.optString("id"), link.optString("child_id"))
-                                    } catch (e: Exception) { notice = e.message ?: "تعذر تحميل نشاط الحساب المرتبط" } } }) { Text("عرض نشاط الحساب المرتبط") }
+                                    } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("عرض نشاط الحساب المرتبط") }
                                 } else {
                                     Text("بانتظار تحقق Super Admin من صفة ولي الأمر قبل إتاحة بيانات الحساب.", style = MaterialTheme.typography.bodySmall)
                                 }
@@ -589,12 +589,12 @@ fun FeatureCenterScreen(
                                             container.api.call("POST", "/v1/parent-links/${link.optString("id")}/children/${link.optString("child_id")}/live-sessions", JSONObject().put("media_mode", "audio_video"))
                                             loadParentLiveData()
                                             notice = "تم إرسال طلب الكاميرا والمايك. لن يبدأ البث قبل موافقة صاحب الجهاز ومنح أذونات Android."
-                                        } catch (e: Exception) { notice = e.message ?: "تعذر إرسال الطلب" } } }) { Text("طلب كاميرا + مايك") }
+                                        } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("طلب كاميرا + مايك") }
                                         TextButton(onClick = { scope.launch { try {
                                             container.api.call("POST", "/v1/parent-links/${link.optString("id")}/children/${link.optString("child_id")}/live-sessions", JSONObject().put("media_mode", "audio"))
                                             loadParentLiveData()
                                             notice = "تم إرسال طلب المايك فقط؛ ينتظر موافقة صاحب الجهاز."
-                                        } catch (e: Exception) { notice = e.message ?: "تعذر إرسال الطلب" } } }) { Text("طلب مايك فقط") }
+                                        } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("طلب مايك فقط") }
                                     }
                                 }
                             }
@@ -618,13 +618,13 @@ fun FeatureCenterScreen(
                                                 val permissions = if (request.optString("media_mode") == "audio_video") arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA) else arrayOf(Manifest.permission.RECORD_AUDIO)
                                                 parentLivePermissionLauncher.launch(permissions)
                                                 loadParentLiveData()
-                                            } catch (e: Exception) { notice = e.message ?: "تعذر قبول الطلب" } }
+                                            } catch (e: Exception) { notice = userFacingError(e) } }
                                         }) { Text("موافقة وطلب أذونات Android") }
                                         TextButton(onClick = { scope.launch { try {
                                             container.api.call("POST", "/v1/parent-live/${request.optString("id")}/respond", JSONObject().put("action", "reject"))
                                             loadParentLiveData()
                                             notice = "تم رفض طلب الإشراف."
-                                        } catch (e: Exception) { notice = e.message ?: "تعذر رفض الطلب" } } }) { Text("رفض") }
+                                        } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("رفض") }
                                     }
                                 } }
                             } }
@@ -644,7 +644,7 @@ fun FeatureCenterScreen(
                                             parentLiveCallSessionId = ""
                                             loadParentLiveData()
                                             notice = "تم إنهاء جلسة الإشراف."
-                                        } catch (e: Exception) { notice = e.message ?: "تعذر إنهاء الجلسة" }
+                                        } catch (e: Exception) { notice = userFacingError(e) }
                                     } }) { Text("إنهاء الجلسة") }
                                 }
                                 if (session.optString("status") == "live" && session.optString("guardian_username") == container.prefs.username && parentLiveCallSessionId != session.optString("id")) {
@@ -681,13 +681,13 @@ fun FeatureCenterScreen(
                         Text(parentalResult, style = MaterialTheme.typography.bodySmall)
                         Text("المحادثات الفردية")
                         LazyColumn(Modifier.height(140.dp)) { items(parentalConversations, key = { it.optString("id") }) { item ->
-                            TextButton(onClick = { scope.launch { try { loadParentConversationMessages(item.optString("id")) } catch (e: Exception) { notice = e.message ?: "تعذر عرض المحادثة" } } }) {
+                            TextButton(onClick = { scope.launch { try { loadParentConversationMessages(item.optString("id")) } catch (e: Exception) { notice = userFacingError(e) } } }) {
                                 Text("@${item.optString("peer_username")} · ${item.optString("last_message", "")}")
                             }
                         } }
                         Text("المجموعات")
                         LazyColumn(Modifier.height(120.dp)) { items(parentalGroups, key = { it.optString("id") }) { item ->
-                            TextButton(onClick = { scope.launch { try { loadParentGroupMessages(item.optString("id")) } catch (e: Exception) { notice = e.message ?: "تعذر عرض المجموعة" } } }) {
+                            TextButton(onClick = { scope.launch { try { loadParentGroupMessages(item.optString("id")) } catch (e: Exception) { notice = userFacingError(e) } } }) {
                                 Text("${item.optString("name")} · ${item.optInt("member_count")} أعضاء")
                             }
                         } }
@@ -715,9 +715,9 @@ fun FeatureCenterScreen(
                                         TextButton(onClick = { scope.launch { try {
                                             reportContext = container.api.call("GET", "/v1/admin/reports/${report.optString("id")}/context")
                                             reportContextForId = report.optString("id")
-                                        } catch (e: Exception) { notice = e.message ?: "تعذر عرض المحتوى المبلّغ عنه" } } }) { Text("معاينة المحتوى") }
-                                        TextButton(onClick = { scope.launch { try { container.api.call("POST", "/v1/admin/reports/${report.optString("id")}/resolve", JSONObject().put("status", "resolved").put("resolution", "تمت المراجعة")); loadAdmin() } catch (e: Exception) { notice = e.message ?: "تعذر تحديث البلاغ" } } }) { Text("حل البلاغ") }
-                                        TextButton(onClick = { scope.launch { try { container.api.call("POST", "/v1/admin/reports/${report.optString("id")}/resolve", JSONObject().put("status", "dismissed").put("resolution", "غير مخالف")); loadAdmin() } catch (e: Exception) { notice = e.message ?: "تعذر تحديث البلاغ" } } }) { Text("رفض البلاغ") }
+                                        } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("معاينة المحتوى") }
+                                        TextButton(onClick = { scope.launch { try { container.api.call("POST", "/v1/admin/reports/${report.optString("id")}/resolve", JSONObject().put("status", "resolved").put("resolution", "تمت المراجعة")); loadAdmin() } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("حل البلاغ") }
+                                        TextButton(onClick = { scope.launch { try { container.api.call("POST", "/v1/admin/reports/${report.optString("id")}/resolve", JSONObject().put("status", "dismissed").put("resolution", "غير مخالف")); loadAdmin() } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("رفض البلاغ") }
                                     }
                                     if (reportContextForId == report.optString("id")) {
                                         val contextItem = reportContext?.optJSONObject("context")
@@ -726,7 +726,7 @@ fun FeatureCenterScreen(
                                         val evidenceMediaId = contextItem?.optString("media_id").orEmpty()
                                         if (evidenceMediaId.isNotBlank()) TextButton(onClick = { scope.launch { try {
                                             container.online.downloadAttachment(context, evidenceMediaId, report.optString("id"))
-                                        } catch (e: Exception) { notice = e.message ?: "تعذر فتح مرفق البلاغ" } } }) { Text("فتح المرفق المبلّغ عنه") }
+                                        } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("فتح المرفق المبلّغ عنه") }
                                     }
                                 } }
                                 } }
@@ -739,7 +739,7 @@ fun FeatureCenterScreen(
                                         if (user.optString("role") == "user") TextButton(onClick = { scope.launch { try {
                                             val next = if (user.optString("account_status") == "suspended") "active" else "suspended"
                                             container.api.call("PUT", "/v1/admin/users/${user.optString("id")}/status", JSONObject().put("status", next)); loadAdmin()
-                                        } catch (e: Exception) { notice = e.message ?: "تعذر تغيير حالة الحساب" } } }) { Text(if (user.optString("account_status") == "suspended") "تفعيل" else "إيقاف") }
+                                        } catch (e: Exception) { notice = userFacingError(e) } } }) { Text(if (user.optString("account_status") == "suspended") "تفعيل" else "إيقاف") }
                                     }
                                 } }
                             }
@@ -750,7 +750,7 @@ fun FeatureCenterScreen(
                                         Text("${group.optString("name")} · ${group.optInt("member_count")} أعضاء")
                                         TextButton(onClick = { scope.launch { try {
                                             container.api.call("DELETE", "/v1/admin/groups/${group.optString("id")}"); loadAdmin()
-                                        } catch (e: Exception) { notice = e.message ?: "تعذر حذف المجموعة" } } }) { Text("حذف") }
+                                        } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("حذف") }
                                     }
                                 } }
                             }
@@ -775,7 +775,7 @@ fun FeatureCenterScreen(
                                     }
                                     container.api.call("POST", "/v1/admins", JSONObject().put("username", newAdminUsername).put("password", newAdminPassword).put("display_name", newAdminUsername).put("capabilities", JSONArray(selectedCaps)))
                                     newAdminUsername = ""; newAdminPassword = ""; notice = "تم إنشاء الأدمن"; loadAdmin()
-                                } catch (e: Exception) { notice = e.message ?: "تعذر إنشاء الأدمن" } } }, enabled = newAdminUsername.isNotBlank() && newAdminPassword.length >= 12) { Text("إنشاء الأدمن") }
+                                } catch (e: Exception) { notice = userFacingError(e) } } }, enabled = newAdminUsername.isNotBlank() && newAdminPassword.length >= 12) { Text("إنشاء الأدمن") }
                                 Text("إدارة الأدمنز العاديين", style = MaterialTheme.typography.titleSmall)
                                 LazyColumn(Modifier.height(150.dp)) { items(adminAccounts, key = { it.optString("id") }) { admin ->
                                     Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
@@ -784,11 +784,11 @@ fun FeatureCenterScreen(
                                             TextButton(onClick = { scope.launch { try {
                                                 container.api.call("PUT", "/v1/admins/${admin.optString("id")}", JSONObject().put("active", admin.optInt("active") != 1).put("capabilities", JSONArray(admin.optJSONArray("capabilities")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList<String>())))
                                                 loadAdmin()
-                                            } catch (e: Exception) { notice = e.message ?: "تعذر تغيير الحالة" } } }) { Text(if (admin.optInt("active") == 1) "إيقاف" else "تفعيل") }
+                                            } catch (e: Exception) { notice = userFacingError(e) } } }) { Text(if (admin.optInt("active") == 1) "إيقاف" else "تفعيل") }
                                             TextButton(onClick = { scope.launch { try {
                                                 container.api.call("DELETE", "/v1/admins/${admin.optString("id")}")
                                                 loadAdmin()
-                                            } catch (e: Exception) { notice = e.message ?: "تعذر إزالة الصلاحية" } } }) { Text("إزالة دور الأدمن") }
+                                            } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("إزالة دور الأدمن") }
                                         }
                                     }
                                 } }
@@ -802,16 +802,16 @@ fun FeatureCenterScreen(
                                 OutlinedTextField(adminGroupId, { adminGroupId = it }, label = { Text("Group ID") }, modifier = Modifier.fillMaxWidth())
                                 Button(onClick = { scope.launch { try {
                                     adminGroupResult = container.api.call("GET", "/v1/admin/groups/$adminGroupId/messages").toString(2)
-                                } catch (e: Exception) { adminGroupResult = e.message ?: "تعذر جلب رسائل المجموعة" } } }, enabled = adminGroupId.isNotBlank()) { Text("عرض رسائل المجموعة") }
+                                } catch (e: Exception) { adminGroupResult = userFacingError(e) } } }, enabled = adminGroupId.isNotBlank()) { Text("عرض رسائل المجموعة") }
                                 Button(onClick = { scope.launch { try {
                                     adminGroupMembersResult = container.api.call("GET", "/v1/admin/groups/$adminGroupId/members").toString(2)
-                                } catch (e: Exception) { adminGroupMembersResult = e.message ?: "تعذر جلب أعضاء المجموعة" } } }, enabled = adminGroupId.isNotBlank()) { Text("عرض أعضاء المجموعة") }
+                                } catch (e: Exception) { adminGroupMembersResult = userFacingError(e) } } }, enabled = adminGroupId.isNotBlank()) { Text("عرض أعضاء المجموعة") }
                                 Text(adminGroupMembersResult, style = MaterialTheme.typography.bodySmall)
                                 Text(adminGroupResult, style = MaterialTheme.typography.bodySmall)
                                 OutlinedTextField(mediaIdForAdmin, { mediaIdForAdmin = it }, label = { Text("Media ID للاطلاع على مرفق") }, modifier = Modifier.fillMaxWidth())
                                 Button(onClick = { scope.launch { try {
                                     container.online.downloadAttachment(context, mediaIdForAdmin)
-                                } catch (e: Exception) { sensitiveResult = e.message ?: "تعذر فتح المرفق" } } }, enabled = mediaIdForAdmin.isNotBlank()) { Text("فتح المرفق") }
+                                } catch (e: Exception) { sensitiveResult = userFacingError(e) } } }, enabled = mediaIdForAdmin.isNotBlank()) { Text("فتح المرفق") }
                                 Text("مراجعة روابط أولياء الأمور", style = MaterialTheme.typography.titleSmall)
                                 LazyColumn(Modifier.height(120.dp)) { items(parentAdminLinks, key = { it.optString("id") }) { link ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -821,7 +821,7 @@ fun FeatureCenterScreen(
                                                 container.api.call("POST", "/v1/admin/parent-links/${link.optString("id")}/verify", JSONObject().put("verified", true))
                                                 loadAdmin()
                                                 notice = "تم توثيق صفة ولي الأمر. لا تضغط إلا بعد مراجعة مستندات الهوية والصلة."
-                                            } catch (e: Exception) { notice = e.message ?: "تعذر توثيق صفة ولي الأمر" } } }) {
+                                            } catch (e: Exception) { notice = userFacingError(e) } } }) {
                                                 Text("تأكيد بعد مراجعة مستندات الهوية")
                                             }
                                         } else if (!link.isNull("guardian_verified_at")) {
@@ -840,7 +840,7 @@ fun FeatureCenterScreen(
                                                 sensitiveResult = result.toString(2)
                                                 sensitiveConversations.clear()
                                                 conversationResult = ""
-                                            } catch (e: Exception) { sensitiveResult = e.message ?: "تعذر جلب البيانات" } }
+                                            } catch (e: Exception) { sensitiveResult = userFacingError(e) } }
                                         }) { Text("تفاصيل") }
                                         if (user.optString("role") != "super_admin") TextButton(onClick = { scope.launch { try {
                                             val next = if (user.optString("account_status") == "suspended") "active" else "suspended"
@@ -848,7 +848,7 @@ fun FeatureCenterScreen(
                                             val refreshed = container.api.call("GET", "/v1/admin/users")
                                             adminUsers.clear(); val refreshedArray = refreshed.optJSONArray("users") ?: JSONArray()
                                             for (i in 0 until refreshedArray.length()) adminUsers.add(refreshedArray.getJSONObject(i))
-                                        } catch (e: Exception) { notice = e.message ?: "تعذر تغيير حالة الحساب" } } }) { Text(if (user.optString("account_status") == "suspended") "تفعيل" else "إيقاف") }
+                                        } catch (e: Exception) { notice = userFacingError(e) } } }) { Text(if (user.optString("account_status") == "suspended") "تفعيل" else "إيقاف") }
                                     }
                                 } }
                                 Text("سجل تدقيق Super Admin", style = MaterialTheme.typography.titleSmall)
@@ -859,13 +859,13 @@ fun FeatureCenterScreen(
                                 Button(onClick = { scope.launch { try {
                                     val result = container.api.call("GET", "/v1/admin/users/$sensitiveUserId")
                                     sensitiveResult = result.toString(2)
-                                } catch (e: Exception) { sensitiveResult = e.message ?: "تعذر جلب البيانات" } } }, enabled = sensitiveUserId.isNotBlank()) { Text("مراجعة بيانات الحساب") }
+                                } catch (e: Exception) { sensitiveResult = userFacingError(e) } } }, enabled = sensitiveUserId.isNotBlank()) { Text("مراجعة بيانات الحساب") }
                                 Text(sensitiveResult, style = MaterialTheme.typography.bodySmall)
                                 Button(onClick = { scope.launch { try {
                                     val result = container.api.call("GET", "/v1/admin/users/$sensitiveUserId/conversations")
                                     sensitiveConversations.clear(); val ca = result.optJSONArray("conversations") ?: JSONArray()
                                     for (i in 0 until ca.length()) sensitiveConversations.add(ca.getJSONObject(i))
-                                } catch (e: Exception) { sensitiveResult = e.message ?: "تعذر تحميل المحادثات" } } }, enabled = sensitiveUserId.isNotBlank()) { Text("عرض محادثات الحساب") }
+                                } catch (e: Exception) { sensitiveResult = userFacingError(e) } } }, enabled = sensitiveUserId.isNotBlank()) { Text("عرض محادثات الحساب") }
                                 LazyColumn(Modifier.height(180.dp)) { items(sensitiveConversations, key = { it.optString("id") }) { conversation ->
                                     Column(Modifier.fillMaxWidth().clickable {
                                         conversationId = conversation.optString("id")
@@ -879,7 +879,7 @@ fun FeatureCenterScreen(
                                 Button(onClick = { scope.launch { try {
                                     val result = container.api.call("GET", "/v1/admin/conversations/$conversationId/messages")
                                     conversationResult = result.toString(2)
-                                } catch (e: Exception) { conversationResult = e.message ?: "تعذر جلب المحادثة" } } }, enabled = conversationId.isNotBlank()) { Text("الاطلاع على المحادثة") }
+                                } catch (e: Exception) { conversationResult = userFacingError(e) } } }, enabled = conversationId.isNotBlank()) { Text("الاطلاع على المحادثة") }
                                 Text(conversationResult, style = MaterialTheme.typography.bodySmall)
                             }
                         }
@@ -890,7 +890,7 @@ fun FeatureCenterScreen(
                             Button(onClick = { scope.launch { try {
                                 container.api.call("POST", "/v1/admin/bootstrap", JSONObject(), extraHeaders = mapOf("X-Nyx-Bootstrap-Secret" to bootstrapSecret))
                                 bootstrapSecret = ""; loadAdmin(); notice = "تمت تهيئة Super Admin"
-                            } catch (e: Exception) { notice = e.message ?: "فشلت التهيئة" } } }, enabled = bootstrapSecret.length >= 24) { Text("تهيئة Super Admin") }
+                            } catch (e: Exception) { notice = userFacingError(e) } } }, enabled = bootstrapSecret.length >= 24) { Text("تهيئة Super Admin") }
                         }
                     }
                 }
@@ -940,7 +940,7 @@ fun FeatureCenterScreen(
                                 .put("details", "بلاغ عن المجموعة: ${group.optString("name")}")
                                 .put("group_id", groupId))
                             notice = "تم إرسال بلاغ المجموعة للمراجعة"
-                        } catch (e: Exception) { notice = e.message ?: "تعذر إرسال البلاغ" }
+                        } catch (e: Exception) { notice = userFacingError(e) }
                         groupActionsFor = null
                     } }) { Text("الإبلاغ عن المجموعة") }
                 }
