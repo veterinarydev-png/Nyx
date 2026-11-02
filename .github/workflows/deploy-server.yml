@@ -1,0 +1,85 @@
+name: Deploy server (Cloudflare)
+
+# Manual. Needs two repository secrets: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID (see server/README.md).
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-server
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      NYX_FCM_SERVICE_ACCOUNT_JSON: ${{ secrets.NYX_FCM_SERVICE_ACCOUNT_JSON }}
+      NYX_SUPER_ADMIN_BOOTSTRAP_SECRET: ${{ secrets.NYX_SUPER_ADMIN_BOOTSTRAP_SECRET }}
+      NYX_ENABLE_R2: ${{ vars.NYX_ENABLE_R2 }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Check secrets
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" || { echo "::error::Missing secret CLOUDFLARE_API_TOKEN"; exit 1; }
+          test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::Missing secret CLOUDFLARE_ACCOUNT_ID"; exit 1; }
+
+      - name: Install wrangler
+        run: npm install --no-save wrangler@4
+
+      - name: Verify the dedicated Nyx D1 database
+        run: |
+          npx wrangler d1 list --json 2>/dev/null | sed -n '/^\[/,$p' > d1.json
+          ID=$(jq -r '.[] | select(.name == "nyx-db") | .uuid' d1.json | head -n 1)
+          EXPECTED_ID="095c7a1f-90f3-408c-a1c2-807b07f95a1f"
+          test "$ID" = "$EXPECTED_ID" || { echo "::error::The connected Cloudflare account does not expose the provisioned Nyx D1 database. Check CLOUDFLARE_ACCOUNT_ID and D1 access."; exit 1; }
+
+      - name: Configure optional R2 media storage
+        run: |
+          if [ "${NYX_ENABLE_R2:-false}" = "true" ]; then
+            if ! npx wrangler r2 bucket list --json 2>/dev/null | jq -e '[(.buckets // .)[]? | select(.name == "nyx-media")] | length > 0' >/dev/null; then
+              npx wrangler r2 bucket create nyx-media
+            fi
+            printf '\n[[r2_buckets]]\nbinding = "MEDIA_BUCKET"\nbucket_name = "nyx-media"\n' >> wrangler.toml
+            echo "R2 media storage enabled."
+          else
+            echo "R2 is disabled. Worker will deploy without MEDIA_BUCKET; media endpoints will return HTTP 503 until R2 is enabled."
+          fi
+
+      - name: Apply database migrations
+        run: npx wrangler d1 migrations apply nyx-db --remote
+
+      - name: Configure optional Worker secrets
+        run: |
+          if [ -n "$NYX_FCM_SERVICE_ACCOUNT_JSON" ]; then
+            printf '%s' "$NYX_FCM_SERVICE_ACCOUNT_JSON" | npx wrangler secret put FCM_SERVICE_ACCOUNT_JSON
+          fi
+          if [ -n "$NYX_SUPER_ADMIN_BOOTSTRAP_SECRET" ]; then
+            printf '%s' "$NYX_SUPER_ADMIN_BOOTSTRAP_SECRET" | npx wrangler secret put SUPER_ADMIN_BOOTSTRAP_SECRET
+          fi
+
+      - name: Deploy
+        run: |
+          npx wrangler deploy | tee deploy.log
+          URL=$(grep -oE 'https://[A-Za-z0-9.-]+\.workers\.dev' deploy.log | head -n 1)
+          echo "### Server address" >> "$GITHUB_STEP_SUMMARY"
+          echo "${URL:-not found in the log, check the Cloudflare dashboard}" >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$URL" ]; then
+            for i in 1 2 3 4 5 6; do
+              if curl -fsS "$URL/health"; then echo; echo "Server is up."; exit 0; fi
+              sleep 5
+            done
+            echo "::warning::The server did not answer /health yet. Try again in a minute."
+          fi

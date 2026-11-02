@@ -1,0 +1,33 @@
+# Single source of truth for versions (policy: pin everything, bump via reviewed PR).
+# Checked on 2026-11-01: Kotlin 2.4.20 (2026-09-07), AGP 9.3.2, Compose BOM 2026.09.00.
+# androidx core/activity are pinned at known-good versions; bump to latest stable on day 1 of implementation.
+
+[versions]
+agp = "9.3.2"
+kotlin = "2.4.20"
+composeBom = "2026.09.00"
+activityCompose = "1.10.1"
+coreKtx = "1.16.0"
+coroutines = "1.10.2"
+junit = "4.13.2"
+firebaseBom = "35.1.0"
+webrtc = "150.7871.04"
+
+[libraries]
+androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
+androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
+androidx-compose-foundation = { group = "androidx.compose.foundation", name = "foundation" }
+androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
+androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
+androidx-compose-material-icons-core = { group = "androidx.compose.material", name = "material-icons-core" }
+kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
+junit = { group = "junit", name = "junit", version.ref = "junit" }
+firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebaseBom" }
+firebase-messaging = { group = "com.google.firebase", name = "firebase-messaging" }
+webrtc-android = { group = "io.github.webrtc-sdk", name = "android", version.ref = "webrtc" }
+
+[plugins]
+# AGP 9 has built-in Kotlin: do NOT apply org.jetbrains.kotlin.android.
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

@@ -1,0 +1,29 @@
+*.iml
+.gradle/
+build/
+local.properties
+.idea/
+.DS_Store
+captures/
+.externalNativeBuild/
+.cxx/
+# NEVER commit signing material
+*.jks
+*.keystore
+keystore.properties
+*.b64
+server/node_modules/
+server/d1.json
+server/create.log
+server/deploy.log
+
+# Firebase local configuration (Nyx uses BuildConfig secrets in CI)
+app/google-services.json
+# Local development secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+service-account*.json
+*firebase-adminsdk*.json
+google-services.json

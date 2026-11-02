@@ -1,0 +1,824 @@
+package com.nyx.app.ui
+
+import android.Manifest
+import android.os.Build
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Card
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.viewinterop.AndroidView
+import android.widget.Toast
+import androidx.compose.ui.unit.dp
+import com.nyx.app.AppContainer
+import com.nyx.app.security.ParentLiveRtcEngine
+import com.nyx.app.net.ApiException
+import org.webrtc.SurfaceViewRenderer
+import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
+
+@Composable
+fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGroupId: String? = null, initialTab: String? = null) {
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val tabs = listOf("groups" to "المجموعات", "report" to "بلاغ", "parent" to "الإشراف الأبوي", "admin" to "الإدارة")
+    var tab by rememberSaveable { mutableStateOf("groups") }
+    var role by remember { mutableStateOf("user") }
+    var canReviewReports by remember { mutableStateOf(false) }
+    var canManageUsers by remember { mutableStateOf(false) }
+    var canManageGroups by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf("") }
+    var groupName by rememberSaveable { mutableStateOf("") }
+    var groupDescription by rememberSaveable { mutableStateOf("") }
+    var groupEditName by rememberSaveable { mutableStateOf("") }
+    var groupEditDescription by rememberSaveable { mutableStateOf("") }
+    var groupMembers by rememberSaveable { mutableStateOf("") }
+    var selectedGroup by rememberSaveable { mutableStateOf(initialGroupId.orEmpty()) }
+    var selectedGroupName by rememberSaveable { mutableStateOf("") }
+    var groupInput by rememberSaveable { mutableStateOf("") }
+    var groupMemberUsername by rememberSaveable { mutableStateOf("") }
+    val groups = remember { mutableStateListOf<JSONObject>() }
+    val groupMessages = remember { mutableStateListOf<JSONObject>() }
+    val groupMemberItems = remember { mutableStateListOf<JSONObject>() }
+    var reportTarget by rememberSaveable { mutableStateOf("") }
+    var reportReason by rememberSaveable { mutableStateOf("مضايقة أو إساءة") }
+    var reportDetails by rememberSaveable { mutableStateOf("") }
+    var reportConversationId by rememberSaveable { mutableStateOf("") }
+    var reportMessageId by rememberSaveable { mutableStateOf("") }
+    var reportGroupId by rememberSaveable { mutableStateOf("") }
+    var reportGroupMessageId by rememberSaveable { mutableStateOf("") }
+    var childUsername by rememberSaveable { mutableStateOf("") }
+    val parentLinks = remember { mutableStateListOf<JSONObject>() }
+    val parentLiveRequests = remember { mutableStateListOf<JSONObject>() }
+    val parentLiveSessions = remember { mutableStateListOf<JSONObject>() }
+    var parentLiveEnabled by remember { mutableStateOf(false) }
+    var parentLiveCallEngine by remember { mutableStateOf<ParentLiveRtcEngine?>(null) }
+    var parentLiveCallSessionId by rememberSaveable { mutableStateOf("") }
+    var parentLiveCallChildSide by rememberSaveable { mutableStateOf(false) }
+    var parentLiveCallVideo by rememberSaveable { mutableStateOf(false) }
+    var pendingChildLiveSession by remember { mutableStateOf<JSONObject?>(null) }
+    var adminStats by remember { mutableStateOf<JSONObject?>(null) }
+    val reports = remember { mutableStateListOf<JSONObject>() }
+    var reportContextForId by remember { mutableStateOf("") }
+    var reportContext by remember { mutableStateOf<JSONObject?>(null) }
+    val adminAuditEvents = remember { mutableStateListOf<JSONObject>() }
+    val adminUsers = remember { mutableStateListOf<JSONObject>() }
+    val adminAccounts = remember { mutableStateListOf<JSONObject>() }
+    val parentAdminLinks = remember { mutableStateListOf<JSONObject>() }
+    val adminGroups = remember { mutableStateListOf<JSONObject>() }
+    val parentalConversations = remember { mutableStateListOf<JSONObject>() }
+    val parentalGroups = remember { mutableStateListOf<JSONObject>() }
+    val parentalMessages = remember { mutableStateListOf<JSONObject>() }
+    var selectedParentLinkId by rememberSaveable { mutableStateOf("") }
+    var selectedParentChildId by rememberSaveable { mutableStateOf("") }
+    var selectedParentScope by rememberSaveable { mutableStateOf("") }
+    var parentalResult by remember { mutableStateOf("") }
+    val sensitiveConversations = remember { mutableStateListOf<JSONObject>() }
+    var newAdminUsername by rememberSaveable { mutableStateOf("") }
+    var newAdminPassword by rememberSaveable { mutableStateOf("") }
+    var newAdminCanReviewReports by rememberSaveable { mutableStateOf(true) }
+    var newAdminCanManageUsers by rememberSaveable { mutableStateOf(false) }
+    var newAdminCanManageGroups by rememberSaveable { mutableStateOf(false) }
+    var sensitiveUserId by rememberSaveable { mutableStateOf("") }
+    var sensitiveResult by remember { mutableStateOf("") }
+    var conversationId by rememberSaveable { mutableStateOf("") }
+    var conversationResult by remember { mutableStateOf("") }
+    var bootstrapSecret by remember { mutableStateOf("") }
+    var adminGroupId by rememberSaveable { mutableStateOf("") }
+    var adminGroupResult by remember { mutableStateOf("") }
+    var adminGroupMembersResult by remember { mutableStateOf("") }
+    var mediaIdForAdmin by rememberSaveable { mutableStateOf("") }
+
+    LaunchedEffect(initialGroupId, initialTab) {
+        if (!initialGroupId.isNullOrBlank()) {
+            selectedGroup = initialGroupId
+            tab = "groups"
+        } else if (initialTab == "admin" || initialTab == "parent") {
+            tab = initialTab
+        }
+    }
+
+    suspend fun loadGroups() {
+        val response = container.api.call("GET", "/v1/groups")
+        groups.clear(); val arr = response.optJSONArray("groups") ?: JSONArray()
+        for (i in 0 until arr.length()) groups.add(arr.getJSONObject(i))
+    }
+    suspend fun loadGroupMessages(groupId: String) {
+        val response = container.api.call("GET", "/v1/groups/$groupId/messages")
+        groupMessages.clear(); val arr = response.optJSONArray("messages") ?: JSONArray()
+        for (i in 0 until arr.length()) groupMessages.add(arr.getJSONObject(i))
+    }
+    suspend fun loadGroupMembers(groupId: String) {
+        val response = container.api.call("GET", "/v1/groups/$groupId/members")
+        groupMemberItems.clear(); val arr = response.optJSONArray("members") ?: JSONArray()
+        for (i in 0 until arr.length()) groupMemberItems.add(arr.getJSONObject(i))
+    }
+    val groupAttachmentPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val currentGroup = selectedGroup
+        if (uri != null && currentGroup.isNotBlank()) scope.launch {
+            try { container.online.sendGroupAttachment(context, currentGroup, uri); loadGroupMessages(currentGroup) }
+            catch (e: Exception) { notice = e.message ?: "تعذر إرسال المرفق" }
+        }
+    }
+
+    suspend fun loadParentLinks() {
+        val response = container.api.call("GET", "/v1/parent-links")
+        parentLinks.clear(); val arr = response.optJSONArray("links") ?: JSONArray()
+        for (i in 0 until arr.length()) parentLinks.add(arr.getJSONObject(i))
+    }
+    suspend fun loadParentLiveData() {
+        try {
+            val requestResponse = container.api.call("GET", "/v1/parent-live/requests")
+            parentLiveRequests.clear(); val requests = requestResponse.optJSONArray("requests") ?: JSONArray()
+            for (i in 0 until requests.length()) parentLiveRequests.add(requests.getJSONObject(i))
+            val sessionResponse = container.api.call("GET", "/v1/parent-live/sessions")
+            parentLiveSessions.clear(); val sessions = sessionResponse.optJSONArray("sessions") ?: JSONArray()
+            for (i in 0 until sessions.length()) parentLiveSessions.add(sessions.getJSONObject(i))
+            parentLiveEnabled = true
+        } catch (e: ApiException) {
+            if (e.code == 503) {
+                parentLiveEnabled = false
+                parentLiveRequests.clear(); parentLiveSessions.clear()
+            } else throw e
+        }
+    }
+    val parentLivePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        val session = pendingChildLiveSession
+        if (session != null) scope.launch {
+            val mode = session.optString("media_mode", "audio_video")
+            val microphoneGranted = grants[Manifest.permission.RECORD_AUDIO] == true ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            val cameraGranted = mode != "audio_video" || grants[Manifest.permission.CAMERA] == true ||
+                ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+            if (!microphoneGranted || !cameraGranted) {
+                runCatching { container.api.call("POST", "/v1/parent-live/${session.optString("id")}/end", JSONObject()) }
+                notice = "تم إلغاء الجلسة لأن أذونات المايك أو الكاميرا لم تُمنح."
+            } else {
+                var engine: ParentLiveRtcEngine? = null
+                try {
+                    container.api.call("POST", "/v1/parent-live/${session.optString("id")}/start",
+                        JSONObject().put("microphone_permission_granted", true).put("camera_permission_granted", cameraGranted))
+                    engine = ParentLiveRtcEngine(context, container.api, session.optString("id"), childSide = true, audioVideo = mode == "audio_video")
+                    // Persist the session identity before starting capture; Android supplies the native privacy indicator.
+                    parentLiveCallSessionId = session.optString("id")
+                    parentLiveCallChildSide = true
+                    parentLiveCallVideo = mode == "audio_video"
+                    engine.start()
+                    parentLiveCallEngine = engine
+                    notice = "تم بدء جلسة الإشراف المباشر."
+                    loadParentLiveData()
+                } catch (e: Exception) {
+                    engine?.closeLocalResources()
+                    parentLiveCallEngine = null
+                    parentLiveCallSessionId = ""
+                    runCatching { container.api.call("POST", "/v1/parent-live/${session.optString("id")}/end", JSONObject()) }
+                    notice = e.message ?: "تعذر بدء البث الآمن؛ تأكد من إعداد خادم TURN."
+                }
+            }
+            pendingChildLiveSession = null
+        }
+    }
+
+    suspend fun loadAdmin() {
+        val me = container.api.call("GET", "/v1/me")
+        role = me.optString("role", "user")
+        val caps = me.optJSONArray("capabilities") ?: JSONArray()
+        canReviewReports = role == "super_admin" || (0 until caps.length()).any { caps.optString(it) == "review_reports" }
+        canManageUsers = role == "super_admin" || (0 until caps.length()).any { caps.optString(it) == "manage_users" }
+        canManageGroups = role == "super_admin" || (0 until caps.length()).any { caps.optString(it) == "manage_groups" }
+        if (role == "admin" || role == "super_admin") {
+            if (canReviewReports) {
+                adminStats = container.api.call("GET", "/v1/admin/stats")
+                val r = container.api.call("GET", "/v1/admin/reports?status=open")
+                reports.clear(); val ra = r.optJSONArray("reports") ?: JSONArray()
+                for (i in 0 until ra.length()) reports.add(ra.getJSONObject(i))
+            }
+            if (canManageUsers) {
+                val u = container.api.call("GET", "/v1/admin/users")
+                adminUsers.clear(); val ua = u.optJSONArray("users") ?: JSONArray()
+                for (i in 0 until ua.length()) adminUsers.add(ua.getJSONObject(i))
+            }
+            if (canManageGroups) {
+                val g = container.api.call("GET", "/v1/admin/groups")
+                adminGroups.clear(); val ga = g.optJSONArray("groups") ?: JSONArray()
+                for (i in 0 until ga.length()) adminGroups.add(ga.getJSONObject(i))
+            }
+            if (role == "super_admin") {
+                val auditResponse = container.api.call("GET", "/v1/admin/audit")
+                adminAuditEvents.clear(); val auditArray = auditResponse.optJSONArray("events") ?: JSONArray()
+                for (i in 0 until auditArray.length()) adminAuditEvents.add(auditArray.getJSONObject(i))
+                val a = container.api.call("GET", "/v1/admin/admins")
+                adminAccounts.clear(); val aa = a.optJSONArray("admins") ?: JSONArray()
+                for (i in 0 until aa.length()) adminAccounts.add(aa.getJSONObject(i))
+                val pl = container.api.call("GET", "/v1/admin/parent-links")
+                parentAdminLinks.clear(); val pla = pl.optJSONArray("links") ?: JSONArray()
+                for (i in 0 until pla.length()) parentAdminLinks.add(pla.getJSONObject(i))
+            }
+        }
+    }
+
+    suspend fun loadParentChildOverview(linkId: String, childId: String) {
+        selectedParentLinkId = linkId
+        selectedParentChildId = childId
+        val base = "/v1/parent-links/$linkId/children/$childId"
+        val conversationsResponse = container.api.call("GET", "$base/conversations")
+        val conversationArray = conversationsResponse.optJSONArray("conversations") ?: JSONArray()
+        parentalConversations.clear()
+        for (i in 0 until conversationArray.length()) parentalConversations.add(conversationArray.getJSONObject(i))
+        val groupsResponse = container.api.call("GET", "$base/groups")
+        val groupArray = groupsResponse.optJSONArray("groups") ?: JSONArray()
+        parentalGroups.clear()
+        for (i in 0 until groupArray.length()) parentalGroups.add(groupArray.getJSONObject(i))
+        parentalMessages.clear()
+        parentalResult = "تم تحميل المحادثات والمجموعات المرتبطة بالحساب."
+    }
+
+    suspend fun loadParentConversationMessages(conversationId: String) {
+        val response = container.api.call("GET", "/v1/parent-links/$selectedParentLinkId/children/$selectedParentChildId/conversations/$conversationId/messages")
+        val array = response.optJSONArray("messages") ?: JSONArray()
+        parentalMessages.clear()
+        for (i in 0 until array.length()) parentalMessages.add(array.getJSONObject(i))
+        selectedParentScope = "محادثة $conversationId"
+    }
+
+    suspend fun loadParentGroupMessages(groupId: String) {
+        val response = container.api.call("GET", "/v1/parent-links/$selectedParentLinkId/children/$selectedParentChildId/groups/$groupId/messages")
+        val array = response.optJSONArray("messages") ?: JSONArray()
+        parentalMessages.clear()
+        for (i in 0 until array.length()) parentalMessages.add(array.getJSONObject(i))
+        selectedParentScope = "مجموعة $groupId"
+    }
+
+    DisposableEffect(parentLiveCallEngine) {
+        val engine = parentLiveCallEngine
+        onDispose {
+            if (engine != null) kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch { engine.end() }
+        }
+    }
+
+    val appVisible by container.foreground.collectAsState()
+    LaunchedEffect(appVisible) {
+        if (!appVisible) {
+            parentLiveCallEngine?.let { engine ->
+                runCatching { engine.end() }
+                parentLiveCallEngine = null
+                parentLiveCallSessionId = ""
+                notice = "انتهت جلسة الإشراف تلقائيًا عند مغادرة Nyx للشاشة."
+            }
+        }
+    }
+
+    LaunchedEffect(tab, selectedGroup) {
+        notice = ""
+        if (!container.prefs.loggedIn) return@LaunchedEffect
+        try {
+            when (tab) {
+                "groups" -> {
+                    loadGroups()
+                    if (selectedGroup.isNotBlank()) {
+                        groups.firstOrNull { it.optString("id") == selectedGroup }?.let { selectedGroupName = it.optString("name") }
+                        loadGroupMessages(selectedGroup)
+                        loadGroupMembers(selectedGroup)
+                    }
+                    while (true) {
+                        kotlinx.coroutines.delay(6000)
+                        if (selectedGroup.isBlank()) loadGroups() else {
+                            loadGroupMessages(selectedGroup)
+                            loadGroupMembers(selectedGroup)
+                        }
+                    }
+                }
+                "parent" -> {
+                    loadParentLinks()
+                    loadParentLiveData()
+                    while (true) {
+                        kotlinx.coroutines.delay(2500)
+                        loadParentLinks()
+                        loadParentLiveData()
+                    }
+                }
+                "admin" -> loadAdmin()
+            }
+        } catch (e: Exception) { notice = e.message ?: "تعذر تحميل البيانات" }
+    }
+
+    Scaffold(topBar = { NyxTopBar(title = "ميزات Nyx", onBack = onBack) }) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                tabs.forEach { (key, label) -> TextButton(onClick = { tab = key; notice = "" }) { Text(label) } }
+            }
+            if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.error)
+            if (!container.prefs.loggedIn) {
+                Text("سجّل الدخول إلى سيرفر Nyx لتستخدم المجموعات والبلاغات والإدارة.")
+            } else when (tab) {
+                "groups" -> {
+                    if (selectedGroup.isBlank()) {
+                        Text("إنشاء مجموعة", style = MaterialTheme.typography.titleMedium)
+                        OutlinedTextField(groupName, { groupName = it }, label = { Text("اسم المجموعة") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(groupDescription, { groupDescription = it }, label = { Text("وصف المجموعة (اختياري)") }, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(groupMembers, { groupMembers = it }, label = { Text("أسماء المستخدمين مفصولة بفواصل") }, modifier = Modifier.fillMaxWidth())
+                        Button(onClick = {
+                            scope.launch { try {
+                                val names = JSONArray(groupMembers.split(',').map { it.trim() }.filter { it.isNotBlank() })
+                                container.api.call("POST", "/v1/groups", JSONObject().put("name", groupName).put("description", groupDescription).put("members", names))
+                                groupName = ""; groupDescription = ""; groupMembers = ""; loadGroups()
+                                notice = "تم إنشاء المجموعة"
+                            } catch (e: Exception) { notice = e.message ?: "فشل إنشاء المجموعة" } }
+                        }, enabled = groupName.isNotBlank()) { Text("إنشاء") }
+                        HorizontalDivider()
+                        Text("مجموعاتي", style = MaterialTheme.typography.titleMedium)
+                        LazyColumn { items(groups, key = { it.optString("id") }) { group ->
+                            Card(Modifier.fillMaxWidth().clickable {
+                                selectedGroup = group.optString("id"); selectedGroupName = group.optString("name")
+                                groupEditName = group.optString("name"); groupEditDescription = group.optString("description")
+                            }) { Column(Modifier.padding(12.dp)) {
+                                Text(group.optString("name"), style = MaterialTheme.typography.titleMedium)
+                                Text("${group.optInt("member_count")} أعضاء · ${group.optString("last_message", "لا توجد رسائل")}")
+                            } }
+                        } }
+                    } else {
+                        val selectedGroupRole = groups.firstOrNull { it.optString("id") == selectedGroup }?.optString("role") ?: "member"
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            TextButton(onClick = { selectedGroup = ""; groupMessages.clear(); groupMemberItems.clear() }) { Text("رجوع") }
+                            Text(selectedGroupName, style = MaterialTheme.typography.titleMedium)
+                            Spacer(modifier = Modifier.weight(1f))
+                            if (selectedGroupRole != "owner") TextButton(onClick = { scope.launch { try {
+                                container.api.call("DELETE", "/v1/groups/$selectedGroup/membership")
+                                selectedGroup = ""; groupMessages.clear(); groupMemberItems.clear(); loadGroups(); notice = "غادرت المجموعة"
+                            } catch (e: Exception) { notice = e.message ?: "تعذر مغادرة المجموعة" } } }) { Text("مغادرة") }
+                            if (selectedGroupRole == "owner") TextButton(onClick = { scope.launch { try {
+                                container.api.call("DELETE", "/v1/groups/$selectedGroup")
+                                selectedGroup = ""; groupMessages.clear(); groupMemberItems.clear(); loadGroups(); notice = "تم حذف المجموعة"
+                            } catch (e: Exception) { notice = e.message ?: "تعذر حذف المجموعة" } } }) { Text("حذف") }
+                        }
+                        if (selectedGroupRole == "owner" || selectedGroupRole == "admin") {
+                            OutlinedTextField(groupEditName, { groupEditName = it }, label = { Text("اسم المجموعة") }, modifier = Modifier.fillMaxWidth())
+                            OutlinedTextField(groupEditDescription, { groupEditDescription = it }, label = { Text("الوصف") }, modifier = Modifier.fillMaxWidth())
+                            TextButton(onClick = { scope.launch { try {
+                                container.api.call("PUT", "/v1/groups/$selectedGroup", JSONObject().put("name", groupEditName).put("description", groupEditDescription))
+                                selectedGroupName = groupEditName; loadGroups(); notice = "تم تحديث بيانات المجموعة"
+                            } catch (e: Exception) { notice = e.message ?: "تعذر تحديث المجموعة" } } }, enabled = groupEditName.isNotBlank()) { Text("حفظ بيانات المجموعة") }
+                        }
+                        Text("الأعضاء", style = MaterialTheme.typography.titleSmall)
+                        LazyColumn(Modifier.height(105.dp)) { items(groupMemberItems, key = { it.optString("id") }) { member ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                Text("@${member.optString("username")} · ${member.optString("role")}")
+                                if (selectedGroupRole == "owner" && member.optString("role") != "owner") {
+                                    Row {
+                                        TextButton(onClick = { scope.launch { try {
+                                            val action = if (member.optString("role") == "admin") "demote" else "promote"
+                                            container.api.call("POST", "/v1/groups/$selectedGroup/members", JSONObject().put("username", member.optString("username")).put("action", action))
+                                            loadGroupMembers(selectedGroup)
+                                        } catch (e: Exception) { notice = e.message ?: "تعذر تغيير دور العضو" } } }) { Text(if (member.optString("role") == "admin") "خفض" else "ترقية") }
+                                        TextButton(onClick = { scope.launch { try {
+                                            container.api.call("POST", "/v1/groups/$selectedGroup/members", JSONObject().put("username", member.optString("username")).put("action", "remove"))
+                                            loadGroupMembers(selectedGroup)
+                                        } catch (e: Exception) { notice = e.message ?: "تعذر إزالة العضو" } } }) { Text("إزالة") }
+                                        TextButton(onClick = { scope.launch { try {
+                                            container.api.call("POST", "/v1/groups/$selectedGroup/members", JSONObject().put("username", member.optString("username")).put("action", "transfer_owner"))
+                                            loadGroupMembers(selectedGroup); loadGroups(); notice = "تم نقل ملكية المجموعة"
+                                        } catch (e: Exception) { notice = e.message ?: "تعذر نقل الملكية" } } }) { Text("نقل الملكية") }
+                                    }
+                                }
+                            }
+                        } }
+                        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(groupMessages, key = { it.optString("id") }) { msg ->
+                                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.medium) {
+                                    Column(Modifier.fillMaxWidth().padding(10.dp)) {
+                                        Text("@${msg.optString("username")}", style = MaterialTheme.typography.labelSmall)
+                                        if (!msg.isNull("media_id") && msg.optString("media_id").isNotBlank()) {
+                                            Text("📎 مرفق · اضغط للفتح", color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.clickable { scope.launch {
+                                                    try { container.online.downloadAttachment(context, msg.optString("media_id")) }
+                                                    catch (e: Exception) { Toast.makeText(context, e.message ?: "تعذر فتح المرفق", Toast.LENGTH_LONG).show() }
+                                                } })
+                                        }
+                                        if (msg.optString("body").isNotBlank()) Text(msg.optString("body"))
+                                        TextButton(onClick = { scope.launch { try {
+                                            container.api.call("POST", "/v1/reports", JSONObject()
+                                                .put("target_username", msg.optString("username"))
+                                                .put("reason", "محتوى مخالف في مجموعة")
+                                                .put("details", "بلاغ على رسالة داخل مجموعة $selectedGroupName")
+                                                .put("group_id", selectedGroup)
+                                                .put("group_message_id", msg.optString("id")))
+                                            notice = "تم إرسال البلاغ للمراجعة"
+                                        } catch (e: Exception) { notice = e.message ?: "تعذر إرسال البلاغ" } } }) { Text("إبلاغ عن الرسالة") }
+                                    }
+                                }
+                            }
+                        }
+                        if (selectedGroupRole == "owner" || selectedGroupRole == "admin") Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            OutlinedTextField(groupMemberUsername, { groupMemberUsername = it }, label = { Text("عضو") }, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { scope.launch { try {
+                                container.api.call("POST", "/v1/groups/$selectedGroup/members", JSONObject().put("username", groupMemberUsername).put("action", "add"))
+                                groupMemberUsername = ""; notice = "تمت إضافة العضو"
+                            } catch (e: Exception) { notice = e.message ?: "تعذرت إضافة العضو" } } }, enabled = groupMemberUsername.isNotBlank()) { Text("إضافة") }
+                            TextButton(onClick = { scope.launch { try {
+                                container.api.call("POST", "/v1/groups/$selectedGroup/members", JSONObject().put("username", groupMemberUsername).put("action", "remove"))
+                                groupMemberUsername = ""; notice = "تمت إزالة العضو"
+                            } catch (e: Exception) { notice = e.message ?: "تعذرت إزالة العضو" } } }, enabled = groupMemberUsername.isNotBlank()) { Text("إزالة") }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { groupAttachmentPicker.launch("*/*") }) { Text("إرفاق") }
+                            OutlinedTextField(groupInput, { groupInput = it }, label = { Text("رسالة المجموعة") }, modifier = Modifier.weight(1f))
+                            Button(onClick = { scope.launch { try {
+                                container.api.call("POST", "/v1/groups/$selectedGroup/messages", JSONObject().put("client_id", java.util.UUID.randomUUID().toString()).put("body", groupInput))
+                                groupInput = ""; loadGroupMessages(selectedGroup)
+                            } catch (e: Exception) { notice = e.message ?: "فشل الإرسال" } } }, enabled = groupInput.isNotBlank()) { Text("إرسال") }
+                        }
+                    }
+                }
+                "report" -> {
+                    Text("الإبلاغ عن حساب", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(reportTarget, { reportTarget = it }, label = { Text("اسم المستخدم (اختياري)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(reportReason, { reportReason = it }, label = { Text("سبب البلاغ") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(reportDetails, { reportDetails = it }, label = { Text("التفاصيل") }, modifier = Modifier.fillMaxWidth(), minLines = 3)
+                    OutlinedTextField(reportConversationId, { reportConversationId = it }, label = { Text("Conversation ID (اختياري)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(reportMessageId, { reportMessageId = it }, label = { Text("Message ID (اختياري)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(reportGroupId, { reportGroupId = it }, label = { Text("Group ID (اختياري)") }, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(reportGroupMessageId, { reportGroupMessageId = it }, label = { Text("Group Message ID (اختياري)") }, modifier = Modifier.fillMaxWidth())
+                    Button(onClick = { scope.launch { try {
+                        container.api.call("POST", "/v1/reports", JSONObject().put("target_username", reportTarget).put("reason", reportReason).put("details", reportDetails).put("conversation_id", reportConversationId).put("message_id", reportMessageId).put("group_id", reportGroupId).put("group_message_id", reportGroupMessageId))
+                        reportTarget = ""; reportDetails = ""; reportConversationId = ""; reportMessageId = ""; reportGroupId = ""; reportGroupMessageId = ""; notice = "تم إرسال البلاغ للمراجعة"
+                    } catch (e: Exception) { notice = e.message ?: "تعذر إرسال البلاغ" } } }, enabled = reportReason.isNotBlank()) { Text("إرسال البلاغ") }
+                }
+                "parent" -> {
+                    Text("الإشراف الأبوي", style = MaterialTheme.typography.titleMedium)
+                    parentLiveCallEngine?.let { activeEngine ->
+                        if (!parentLiveCallChildSide && parentLiveCallVideo) {
+                            LiveVideoPreview(activeEngine, childSide = false)
+                        }
+                    }
+                    Text(
+                        "Nyx يجمع بين المراسلة والإشراف الأسري في تطبيق واحد. جلسة الكاميرا أو المايك لا تبدأ إلا بعد طلب ولي الأمر وموافقة القاصر من جهازه ومنح أذونات Android. أثناء الاستخدام يعتمد التطبيق على مؤشر الخصوصية الأصلي من نظام Android، من دون مؤشر إضافي داخل Nyx.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    if (!parentLiveEnabled) {
+                        Text("الميزة مجهزة في المشروع لكنها مقفولة افتراضيًا لحين اعتماد الفريق القانوني وإعداد خادم TURN. لا يمكن إنشاء طلب أو تشغيل أي حساس حاليًا.", color = MaterialTheme.colorScheme.error)
+                    } else {
+                        Text("لا يوجد حد زمني أقصى للجلسة. تظل مفتوحة ما دام الطرفان متصلين، وتنتهي عند إيقافها من أي طرف أو مغادرة Nyx للواجهة أو انقطاع اتصال أحد الجهازين.", style = MaterialTheme.typography.bodySmall)
+                        HorizontalDivider()
+                        Text("روابط ولي الأمر", style = MaterialTheme.typography.titleSmall)
+                        LazyColumn(Modifier.height(150.dp)) { items(parentLinks, key = { it.optString("id") }) { link ->
+                            Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                                Text("${link.optString("guardian_username")} ← ${link.optString("child_username")} · ${link.optString("status")}")
+                                val isGuardian = link.optString("guardian_username") == container.prefs.username
+                                if (isGuardian && link.optString("status") == "active") {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        TextButton(onClick = { scope.launch { try {
+                                            container.api.call("POST", "/v1/parent-links/${link.optString("id")}/children/${link.optString("child_id")}/live-sessions", JSONObject().put("media_mode", "audio_video"))
+                                            loadParentLiveData(); notice = "تم إرسال طلب الكاميرا والمايك. لن يبدأ البث قبل موافقة القاصر."
+                                        } catch (e: Exception) { notice = e.message ?: "تعذر إرسال الطلب" } } }) { Text("طلب كاميرا + مايك") }
+                                        TextButton(onClick = { scope.launch { try {
+                                            container.api.call("POST", "/v1/parent-links/${link.optString("id")}/children/${link.optString("child_id")}/live-sessions", JSONObject().put("media_mode", "audio"))
+                                            loadParentLiveData(); notice = "تم إرسال طلب المايك فقط؛ ينتظر موافقة القاصر."
+                                        } catch (e: Exception) { notice = e.message ?: "تعذر إرسال الطلب" } } }) { Text("طلب مايك فقط") }
+                                    }
+                                }
+                            }
+                            HorizontalDivider()
+                        } }
+
+                        if (parentLiveRequests.isNotEmpty()) {
+                            Text("طلبات وصلت لهذا الجهاز", style = MaterialTheme.typography.titleSmall)
+                            LazyColumn(Modifier.height(150.dp)) { items(parentLiveRequests, key = { it.optString("id") }) { request ->
+                                Card(Modifier.fillMaxWidth().padding(vertical = 3.dp)) { Column(Modifier.padding(8.dp)) {
+                                    Text("${request.optString("guardian_name", request.optString("guardian_username"))} يطلب ${if (request.optString("media_mode") == "audio_video") "الكاميرا والمايك" else "المايك فقط"}")
+                                    Text("لا يبدأ البث عند القبول وحده؛ سيظهر طلب أذونات Android أولًا، ولا يبدأ إلا بعد منحها.", style = MaterialTheme.typography.bodySmall)
+                                    Row {
+                                        TextButton(onClick = {
+                                            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                                                notice = "البث المباشر يتطلب Android 12 أو أحدث لضمان ظهور مؤشرات الخصوصية الأصلية للكاميرا والمايك."
+                                            } else scope.launch { try {
+                                                container.api.call("POST", "/v1/parent-live/${request.optString("id")}/respond", JSONObject().put("action", "accept"))
+                                                pendingChildLiveSession = request
+                                                val permissions = if (request.optString("media_mode") == "audio_video") arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA) else arrayOf(Manifest.permission.RECORD_AUDIO)
+                                                parentLivePermissionLauncher.launch(permissions)
+                                                loadParentLiveData()
+                                            } catch (e: Exception) { notice = e.message ?: "تعذر قبول الطلب" } }
+                                        }) { Text("موافقة وطلب أذونات Android") }
+                                        TextButton(onClick = { scope.launch { try {
+                                            container.api.call("POST", "/v1/parent-live/${request.optString("id")}/respond", JSONObject().put("action", "reject"))
+                                            loadParentLiveData(); notice = "تم رفض طلب الإشراف."
+                                        } catch (e: Exception) { notice = e.message ?: "تعذر رفض الطلب" } } }) { Text("رفض") }
+                                    }
+                                } }
+                            } }
+                        }
+
+                        Text("الجلسات الحالية", style = MaterialTheme.typography.titleSmall)
+                        LazyColumn(Modifier.height(150.dp)) { items(parentLiveSessions, key = { it.optString("id") }) { session ->
+                            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Text("${session.optString("guardian_username")} ← ${session.optString("child_username")} · ${session.optString("media_mode")}")
+                                if (session.optString("status") == "live") {
+                                    TextButton(onClick = { scope.launch {
+                                        val id = session.optString("id")
+                                        try {
+                                            val activeEngine = parentLiveCallEngine
+                                            if (activeEngine != null && parentLiveCallSessionId == id) activeEngine.end()
+                                            else container.api.call("POST", "/v1/parent-live/$id/end", JSONObject())
+                                            parentLiveCallEngine = null
+                                            parentLiveCallSessionId = ""
+                                            loadParentLiveData()
+                                            notice = "تم إنهاء جلسة الإشراف."
+                                        } catch (e: Exception) { notice = e.message ?: "تعذر إنهاء الجلسة" }
+                                    } }) { Text("إنهاء الجلسة") }
+                                }
+                                if (session.optString("status") == "live" && session.optString("guardian_username") == container.prefs.username && parentLiveCallSessionId != session.optString("id")) {
+                                    TextButton(onClick = { scope.launch {
+                                        var engine: ParentLiveRtcEngine? = null
+                                        try {
+                                            engine = ParentLiveRtcEngine(context, container.api, session.optString("id"), childSide = false, audioVideo = session.optString("media_mode") == "audio_video")
+                                            parentLiveCallSessionId = session.optString("id")
+                                            parentLiveCallChildSide = false
+                                            parentLiveCallVideo = session.optString("media_mode") == "audio_video"
+                                            engine.start()
+                                            parentLiveCallEngine = engine
+                                            notice = "اتصلت بجلسة الإشراف. يظل الإيقاف متاحًا من الجهازين."
+                                        } catch (e: Exception) {
+                                            engine?.closeLocalResources()
+                                            parentLiveCallEngine = null
+                                            parentLiveCallSessionId = ""
+                                            notice = e.message ?: "تعذر الاتصال؛ تحقق من خادم TURN."
+                                        }
+                                    } }) { Text("فتح البث المباشر") }
+                                }
+                            }
+                            HorizontalDivider()
+                        } }
+                    }
+                    HorizontalDivider()
+                    Text("طلبات وروابط الإشراف المسجلة", style = MaterialTheme.typography.titleSmall)
+                    LazyColumn(Modifier.height(110.dp)) { items(parentLinks, key = { it.optString("id") }) { link ->
+                        Text("${link.optString("guardian_username")} ← ${link.optString("child_username")} · ${link.optString("status")}")
+                    } }
+                    if (selectedParentChildId.isNotBlank()) {
+                        HorizontalDivider()
+                        Text("نشاط الحساب المرتبط", style = MaterialTheme.typography.titleMedium)
+                        Text(parentalResult, style = MaterialTheme.typography.bodySmall)
+                        Text("المحادثات الفردية")
+                        LazyColumn(Modifier.height(140.dp)) { items(parentalConversations, key = { it.optString("id") }) { item ->
+                            TextButton(onClick = { scope.launch { try { loadParentConversationMessages(item.optString("id")) } catch (e: Exception) { notice = e.message ?: "تعذر عرض المحادثة" } } }) {
+                                Text("@${item.optString("peer_username")} · ${item.optString("last_message", "")}")
+                            }
+                        } }
+                        Text("المجموعات")
+                        LazyColumn(Modifier.height(120.dp)) { items(parentalGroups, key = { it.optString("id") }) { item ->
+                            TextButton(onClick = { scope.launch { try { loadParentGroupMessages(item.optString("id")) } catch (e: Exception) { notice = e.message ?: "تعذر عرض المجموعة" } } }) {
+                                Text("${item.optString("name")} · ${item.optInt("member_count")} أعضاء")
+                            }
+                        } }
+                        Text(selectedParentScope)
+                        LazyColumn(Modifier.height(180.dp)) { items(parentalMessages, key = { it.optString("id") }) { item ->
+                            Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                                Text("${item.optString("sender_id")} · ${item.optString("body")}")
+                                if (!item.isNull("media_id")) Text("مرفق: ${item.optString("media_id")}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        } }
+                    }
+                }
+                "admin" -> {
+                    when (role) {
+                        "super_admin", "admin" -> {
+                            Text("لوحة الإدارة · $role", style = MaterialTheme.typography.titleMedium)
+                            adminStats?.let { Text("المستخدمون: ${it.optInt("users")} · المجموعات: ${it.optInt("groups")} · البلاغات المفتوحة: ${it.optInt("open_reports")}") }
+                            if (canReviewReports) {
+                                Text("البلاغات المفتوحة", style = MaterialTheme.typography.titleSmall)
+                                LazyColumn(Modifier.weight(1f, fill = false)) { items(reports, key = { it.optString("id") }) { report ->
+                                Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) { Column(Modifier.padding(10.dp)) {
+                                    Text("${report.optString("reason")} · ${report.optString("target_username")}")
+                                    Text(report.optString("details"))
+                                    Row {
+                                        TextButton(onClick = { scope.launch { try {
+                                            reportContext = container.api.call("GET", "/v1/admin/reports/${report.optString("id")}/context")
+                                            reportContextForId = report.optString("id")
+                                        } catch (e: Exception) { notice = e.message ?: "تعذر عرض المحتوى المبلّغ عنه" } } }) { Text("معاينة المحتوى") }
+                                        TextButton(onClick = { scope.launch { try { container.api.call("POST", "/v1/admin/reports/${report.optString("id")}/resolve", JSONObject().put("status", "resolved").put("resolution", "تمت المراجعة")); loadAdmin() } catch (e: Exception) { notice = e.message ?: "تعذر تحديث البلاغ" } } }) { Text("حل البلاغ") }
+                                        TextButton(onClick = { scope.launch { try { container.api.call("POST", "/v1/admin/reports/${report.optString("id")}/resolve", JSONObject().put("status", "dismissed").put("resolution", "غير مخالف")); loadAdmin() } catch (e: Exception) { notice = e.message ?: "تعذر تحديث البلاغ" } } }) { Text("رفض البلاغ") }
+                                    }
+                                    if (reportContextForId == report.optString("id")) {
+                                        val contextItem = reportContext?.optJSONObject("context")
+                                        Text("مقدم البلاغ: ${report.optString("reporter")} · المستهدف: ${report.optString("target_username")}", style = MaterialTheme.typography.bodySmall)
+                                        Text(contextItem?.let { "${it.optString("sender_username")} · ${it.optString("body").ifBlank { if (it.optString("media_id").isNotBlank()) "مرفق: ${it.optString("media_id")}" else "رسالة بدون نص" }}" } ?: "لا توجد رسالة محددة مرتبطة بالبلاغ", style = MaterialTheme.typography.bodySmall)
+                                        val evidenceMediaId = contextItem?.optString("media_id").orEmpty()
+                                        if (evidenceMediaId.isNotBlank()) TextButton(onClick = { scope.launch { try {
+                                            container.online.downloadAttachment(context, evidenceMediaId, report.optString("id"))
+                                        } catch (e: Exception) { notice = e.message ?: "تعذر فتح مرفق البلاغ" } } }) { Text("فتح المرفق المبلّغ عنه") }
+                                    }
+                                } }
+                                } }
+                            } else Text("هذا الحساب لا يملك صلاحية مراجعة البلاغات.", style = MaterialTheme.typography.bodySmall)
+                            if (role == "admin" && canManageUsers) {
+                                HorizontalDivider(); Text("إدارة حالة الحسابات", style = MaterialTheme.typography.titleSmall)
+                                LazyColumn(Modifier.height(180.dp)) { items(adminUsers, key = { it.optString("id") }) { user ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("@${user.optString("username")} · ${user.optString("account_status")}")
+                                        if (user.optString("role") == "user") TextButton(onClick = { scope.launch { try {
+                                            val next = if (user.optString("account_status") == "suspended") "active" else "suspended"
+                                            container.api.call("PUT", "/v1/admin/users/${user.optString("id")}/status", JSONObject().put("status", next)); loadAdmin()
+                                        } catch (e: Exception) { notice = e.message ?: "تعذر تغيير حالة الحساب" } } }) { Text(if (user.optString("account_status") == "suspended") "تفعيل" else "إيقاف") }
+                                    }
+                                } }
+                            }
+                            if (role == "admin" && canManageGroups) {
+                                HorizontalDivider(); Text("إدارة المجموعات", style = MaterialTheme.typography.titleSmall)
+                                LazyColumn(Modifier.height(180.dp)) { items(adminGroups, key = { it.optString("id") }) { group ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("${group.optString("name")} · ${group.optInt("member_count")} أعضاء")
+                                        TextButton(onClick = { scope.launch { try {
+                                            container.api.call("DELETE", "/v1/admin/groups/${group.optString("id")}"); loadAdmin()
+                                        } catch (e: Exception) { notice = e.message ?: "تعذر حذف المجموعة" } } }) { Text("حذف") }
+                                    }
+                                } }
+                            }
+                            if (role == "super_admin") {
+                                HorizontalDivider(); Text("إنشاء Admin عادي", style = MaterialTheme.typography.titleSmall)
+                                OutlinedTextField(newAdminUsername, { newAdminUsername = it }, label = { Text("اسم المستخدم") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(newAdminPassword, { newAdminPassword = it }, label = { Text("كلمة مرور أولية (12 حرفًا على الأقل)") }, modifier = Modifier.fillMaxWidth())
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(newAdminCanReviewReports, { newAdminCanReviewReports = it }); Text("مراجعة البلاغات")
+                                }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(newAdminCanManageUsers, { newAdminCanManageUsers = it }); Text("إدارة حالة الحسابات")
+                                }
+                                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                    Checkbox(newAdminCanManageGroups, { newAdminCanManageGroups = it }); Text("صلاحية إدارة المجموعات")
+                                }
+                                Button(onClick = { scope.launch { try {
+                                    val selectedCaps = buildList {
+                                        if (newAdminCanReviewReports) add("review_reports")
+                                        if (newAdminCanManageUsers) add("manage_users")
+                                        if (newAdminCanManageGroups) add("manage_groups")
+                                    }
+                                    container.api.call("POST", "/v1/admins", JSONObject().put("username", newAdminUsername).put("password", newAdminPassword).put("display_name", newAdminUsername).put("capabilities", JSONArray(selectedCaps)))
+                                    newAdminUsername = ""; newAdminPassword = ""; notice = "تم إنشاء الأدمن"; loadAdmin()
+                                } catch (e: Exception) { notice = e.message ?: "تعذر إنشاء الأدمن" } } }, enabled = newAdminUsername.isNotBlank() && newAdminPassword.length >= 12) { Text("إنشاء الأدمن") }
+                                Text("إدارة الأدمنز العاديين", style = MaterialTheme.typography.titleSmall)
+                                LazyColumn(Modifier.height(150.dp)) { items(adminAccounts, key = { it.optString("id") }) { admin ->
+                                    Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+                                        Text("@${admin.optString("username")} · ${if (admin.optInt("active") == 1) "نشط" else "موقوف"}")
+                                        Row {
+                                            TextButton(onClick = { scope.launch { try {
+                                                container.api.call("PUT", "/v1/admins/${admin.optString("id")}", JSONObject().put("active", admin.optInt("active") != 1).put("capabilities", JSONArray(admin.optJSONArray("capabilities")?.let { a -> (0 until a.length()).map { a.optString(it) } } ?: emptyList<String>())))
+                                                loadAdmin()
+                                            } catch (e: Exception) { notice = e.message ?: "تعذر تغيير الحالة" } } }) { Text(if (admin.optInt("active") == 1) "إيقاف" else "تفعيل") }
+                                            TextButton(onClick = { scope.launch { try {
+                                                container.api.call("DELETE", "/v1/admins/${admin.optString("id")}")
+                                                loadAdmin()
+                                            } catch (e: Exception) { notice = e.message ?: "تعذر إزالة الصلاحية" } } }) { Text("إزالة دور الأدمن") }
+                                        }
+                                    }
+                                } }
+                                Text("كل المجموعات", style = MaterialTheme.typography.titleSmall)
+                                LazyColumn(Modifier.height(160.dp)) { items(adminGroups, key = { it.optString("id") }) { group ->
+                                    TextButton(onClick = { adminGroupId = group.optString("id") }) {
+                                        Text("${group.optString("name")} · ${group.optInt("member_count")} أعضاء · ${group.optString("id")}")
+                                    }
+                                } }
+                                Text("مراجعة رسائل مجموعة", style = MaterialTheme.typography.titleSmall)
+                                OutlinedTextField(adminGroupId, { adminGroupId = it }, label = { Text("Group ID") }, modifier = Modifier.fillMaxWidth())
+                                Button(onClick = { scope.launch { try {
+                                    adminGroupResult = container.api.call("GET", "/v1/admin/groups/$adminGroupId/messages").toString(2)
+                                } catch (e: Exception) { adminGroupResult = e.message ?: "تعذر جلب رسائل المجموعة" } } }, enabled = adminGroupId.isNotBlank()) { Text("عرض رسائل المجموعة") }
+                                Button(onClick = { scope.launch { try {
+                                    adminGroupMembersResult = container.api.call("GET", "/v1/admin/groups/$adminGroupId/members").toString(2)
+                                } catch (e: Exception) { adminGroupMembersResult = e.message ?: "تعذر جلب أعضاء المجموعة" } } }, enabled = adminGroupId.isNotBlank()) { Text("عرض أعضاء المجموعة") }
+                                Text(adminGroupMembersResult, style = MaterialTheme.typography.bodySmall)
+                                Text(adminGroupResult, style = MaterialTheme.typography.bodySmall)
+                                OutlinedTextField(mediaIdForAdmin, { mediaIdForAdmin = it }, label = { Text("Media ID للاطلاع على مرفق") }, modifier = Modifier.fillMaxWidth())
+                                Button(onClick = { scope.launch { try {
+                                    container.online.downloadAttachment(context, mediaIdForAdmin)
+                                } catch (e: Exception) { sensitiveResult = e.message ?: "تعذر فتح المرفق" } } }, enabled = mediaIdForAdmin.isNotBlank()) { Text("فتح المرفق") }
+                                Text("مراجعة روابط أولياء الأمور", style = MaterialTheme.typography.titleSmall)
+                                LazyColumn(Modifier.height(120.dp)) { items(parentAdminLinks, key = { it.optString("id") }) { link ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text("${link.optString("guardian_username")} ← ${link.optString("child_username")} · ${link.optString("status")}")
+                                        if (link.optString("status") == "active" && link.isNull("guardian_verified_at")) Text("التحقق مؤجل لحين اعتماد إجراءات التحقق القانونية.", style = MaterialTheme.typography.bodySmall)
+                                    }
+                                } }
+                                Text("حسابات المستخدمين", style = MaterialTheme.typography.titleSmall)
+                                LazyColumn(Modifier.height(180.dp)) { items(adminUsers, key = { it.optString("id") }) { user ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                                        Text("@${user.optString("username")} · ${user.optString("role")} · ${user.optString("account_status")}", modifier = Modifier.weight(1f))
+                                        if (role == "super_admin") TextButton(onClick = { 
+                                            sensitiveUserId = user.optString("id")
+                                            scope.launch { try {
+                                                val result = container.api.call("GET", "/v1/admin/users/${user.optString("id")}")
+                                                sensitiveResult = result.toString(2)
+                                                sensitiveConversations.clear()
+                                                conversationResult = ""
+                                            } catch (e: Exception) { sensitiveResult = e.message ?: "تعذر جلب البيانات" } }
+                                        }) { Text("تفاصيل") }
+                                        if (user.optString("role") != "super_admin") TextButton(onClick = { scope.launch { try {
+                                            val next = if (user.optString("account_status") == "suspended") "active" else "suspended"
+                                            container.api.call("PUT", "/v1/admin/users/${user.optString("id")}/status", JSONObject().put("status", next))
+                                            val refreshed = container.api.call("GET", "/v1/admin/users")
+                                            adminUsers.clear(); val refreshedArray = refreshed.optJSONArray("users") ?: JSONArray()
+                                            for (i in 0 until refreshedArray.length()) adminUsers.add(refreshedArray.getJSONObject(i))
+                                        } catch (e: Exception) { notice = e.message ?: "تعذر تغيير حالة الحساب" } } }) { Text(if (user.optString("account_status") == "suspended") "تفعيل" else "إيقاف") }
+                                    }
+                                } }
+                                Text("سجل تدقيق Super Admin", style = MaterialTheme.typography.titleSmall)
+                                LazyColumn(Modifier.height(160.dp)) { items(adminAuditEvents) { ev ->
+                                    Text("${ev.optString("action")} · ${ev.optString("entity_type")}/${ev.optString("entity_id")}", style = MaterialTheme.typography.bodySmall)
+                                } }
+                                OutlinedTextField(sensitiveUserId, { sensitiveUserId = it }, label = { Text("User ID لمراجعة سجل الحساب الحساس") }, modifier = Modifier.fillMaxWidth())
+                                Button(onClick = { scope.launch { try {
+                                    val result = container.api.call("GET", "/v1/admin/users/$sensitiveUserId")
+                                    sensitiveResult = result.toString(2)
+                                } catch (e: Exception) { sensitiveResult = e.message ?: "تعذر جلب البيانات" } } }, enabled = sensitiveUserId.isNotBlank()) { Text("مراجعة بيانات الحساب") }
+                                Text(sensitiveResult, style = MaterialTheme.typography.bodySmall)
+                                Button(onClick = { scope.launch { try {
+                                    val result = container.api.call("GET", "/v1/admin/users/$sensitiveUserId/conversations")
+                                    sensitiveConversations.clear(); val ca = result.optJSONArray("conversations") ?: JSONArray()
+                                    for (i in 0 until ca.length()) sensitiveConversations.add(ca.getJSONObject(i))
+                                } catch (e: Exception) { sensitiveResult = e.message ?: "تعذر تحميل المحادثات" } } }, enabled = sensitiveUserId.isNotBlank()) { Text("عرض محادثات الحساب") }
+                                LazyColumn(Modifier.height(180.dp)) { items(sensitiveConversations, key = { it.optString("id") }) { conversation ->
+                                    Column(Modifier.fillMaxWidth().clickable {
+                                        conversationId = conversation.optString("id")
+                                    }.padding(4.dp)) {
+                                        Text("${conversation.optString("peer_username")} · ${conversation.optString("status")}")
+                                        Text(conversation.optString("last_message"), style = MaterialTheme.typography.bodySmall)
+                                    }
+                                    HorizontalDivider()
+                                } }
+                                OutlinedTextField(conversationId, { conversationId = it }, label = { Text("Conversation ID لمراجعة المحادثة") }, modifier = Modifier.fillMaxWidth())
+                                Button(onClick = { scope.launch { try {
+                                    val result = container.api.call("GET", "/v1/admin/conversations/$conversationId/messages")
+                                    conversationResult = result.toString(2)
+                                } catch (e: Exception) { conversationResult = e.message ?: "تعذر جلب المحادثة" } } }, enabled = conversationId.isNotBlank()) { Text("الاطلاع على المحادثة") }
+                                Text(conversationResult, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        else -> {
+                            Text("لا توجد صلاحية إدارية لهذا الحساب.")
+                            Text("تهيئة أول Super Admin: استخدم السر الذي أعددته في Cloudflare مرة واحدة فقط.", style = MaterialTheme.typography.bodySmall)
+                            OutlinedTextField(bootstrapSecret, { bootstrapSecret = it }, label = { Text("Super Admin bootstrap secret") }, modifier = Modifier.fillMaxWidth())
+                            Button(onClick = { scope.launch { try {
+                                container.api.call("POST", "/v1/admin/bootstrap", JSONObject(), extraHeaders = mapOf("X-Nyx-Bootstrap-Secret" to bootstrapSecret))
+                                bootstrapSecret = ""; loadAdmin(); notice = "تمت تهيئة Super Admin"
+                            } catch (e: Exception) { notice = e.message ?: "فشلت التهيئة" } } }, enabled = bootstrapSecret.length >= 24) { Text("تهيئة Super Admin") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun LiveVideoPreview(engine: ParentLiveRtcEngine, childSide: Boolean) {
+    val context = LocalContext.current
+    val track by (if (childSide) engine.localVideo else engine.remoteVideo).collectAsState()
+    val renderer = remember(engine) {
+        SurfaceViewRenderer(context).apply {
+            engine.eglContext()?.let { init(it, null) }
+            setMirror(childSide)
+            setEnableHardwareScaler(true)
+            setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FIT)
+        }
+    }
+    DisposableEffect(renderer, track) {
+        track?.addSink(renderer)
+        onDispose { track?.removeSink(renderer) }
+    }
+    DisposableEffect(renderer) { onDispose { renderer.release() } }
+    AndroidView(factory = { renderer }, modifier = Modifier.fillMaxWidth().height(220.dp))
+}
