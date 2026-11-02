@@ -926,13 +926,14 @@ fun FeatureCenterScreen(
     }
     if (groupStickerPickerOpen) {
         StickerPickerDialog(
+            prefs = container.prefs,
             onDismiss = { groupStickerPickerOpen = false },
             onSelected = { sticker ->
                 groupStickerPickerOpen = false
                 scope.launch {
                     try {
                         container.api.call("POST", "/v1/groups/$selectedGroup/messages",
-                            JSONObject().put("client_id", java.util.UUID.randomUUID().toString()).put("body", StickerCatalog.encode(sticker)))
+                            JSONObject().put("client_id", java.util.UUID.randomUUID().toString()).put("body", StickerCatalog.payload(sticker)))
                         loadGroupMessages(selectedGroup)
                     } catch (e: Exception) { notice = userFacingError(e) }
                 }
