@@ -97,11 +97,11 @@ private fun MainFlow(container: AppContainer) {
             },
             onBack = { stack = screens.dropLast(1).joinToString("|") },
             onNavigateMain = { destination ->
-                stack = when (destination) {
-                    "chats" -> "home"
-                    "groups" -> "features/groups"
-                    "nearby" -> stack + "|nearby"
-                    "security" -> stack + "|security"
+                stack = when {
+                    destination == "chats" -> "home"
+                    destination == "groups" -> "features/groups"
+                    destination == "nearby" -> stack + "|nearby"
+                    destination == "security" -> stack + "|security"
                     destination.startsWith("account/") -> stack + "|" + destination
                     else -> "settings"
                 }
@@ -125,11 +125,12 @@ private fun MainFlow(container: AppContainer) {
             container = container,
             onBack = { stack = screens.dropLast(1).joinToString("|") },
             onNavigateMain = { destination ->
-                stack = when (destination) {
-                    "chats" -> "home"
-                    "groups" -> "features/groups"
-                    "nearby" -> "nearby"
-                    "security" -> "security"
+                stack = when {
+                    destination == "chats" -> "home"
+                    destination == "groups" -> "features/groups"
+                    destination == "nearby" -> "nearby"
+                    destination == "security" -> "security"
+                    destination.startsWith("account/") -> stack + "|" + destination
                     else -> "settings"
                 }
             },
