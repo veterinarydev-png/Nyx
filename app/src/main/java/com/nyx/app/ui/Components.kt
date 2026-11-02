@@ -16,6 +16,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -152,5 +154,35 @@ fun CoroutineScope.launchOnline(
         } catch (e: JSONException) {
             Toast.makeText(context, R.string.server_reply_invalid, Toast.LENGTH_SHORT).show()
         }
+    }
+}
+
+
+/** Main destinations only: Stories live inside Chats and incomplete features get no tab. */
+@Composable
+fun NyxBottomBar(selected: String, onNavigate: (String) -> Unit) {
+    NavigationBar(
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
+    ) {
+        NavigationBarItem(
+            selected = selected == "chats",
+            onClick = { onNavigate("chats") },
+            icon = { Text("◉", style = MaterialTheme.typography.titleMedium) },
+            label = { Text("الدردشات") },
+        )
+        NavigationBarItem(
+            selected = selected == "groups",
+            onClick = { onNavigate("groups") },
+            icon = { Text("▦", style = MaterialTheme.typography.titleMedium) },
+            label = { Text("المجموعات") },
+        )
+        NavigationBarItem(
+            selected = selected == "settings",
+            onClick = { onNavigate("settings") },
+            icon = { Text("⚙", style = MaterialTheme.typography.titleMedium) },
+            label = { Text("الإعدادات") },
+        )
     }
 }
