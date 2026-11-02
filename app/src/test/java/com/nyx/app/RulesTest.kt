@@ -70,6 +70,20 @@ class RulesTest {
     }
 
     @Test
+    fun chatDataScopesAreStableAndSeparatedByServerAndAccount() {
+        val first = Rules.chatDataScope("https://nyx.example.workers.dev/", "Alice")
+        val same = Rules.chatDataScope(" https://nyx.example.workers.dev ", "alice")
+        val otherUser = Rules.chatDataScope("https://nyx.example.workers.dev", "bob")
+        val otherServer = Rules.chatDataScope("https://other.example.workers.dev", "alice")
+
+        assertEquals(first, same)
+        assertFalse(first == otherUser)
+        assertFalse(first == otherServer)
+        assertTrue(first.startsWith("account_"))
+        assertEquals(72, first.length)
+    }
+
+    @Test
     fun passwordRules() {
         assertTrue(Rules.isValidPassword("12345678"))
         assertFalse(Rules.isValidPassword("1234567"))
