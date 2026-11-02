@@ -39,6 +39,7 @@
     <string name="mute">كتم الإشعارات</string>
     <string name="unmute">إلغاء الكتم</string>
     <string name="mute_8h">8 ساعات</string>
+    <string name="mute_24h">24 ساعة</string>
     <string name="mute_week">أسبوع</string>
     <string name="mute_forever">دائمًا</string>
     <string name="disappearing_messages">الرسائل المؤقتة</string>
