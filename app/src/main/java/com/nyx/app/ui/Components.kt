@@ -137,7 +137,23 @@ fun formatStamp(ts: Long, now: Long): String {
 fun formatDateTime(ts: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(ts))
 
-/** Runs a server action; shows the server's message (or "no connection") instead of crashing. */
+/** Converts internal request failures into short, user-safe feedback. */
+fun userFacingError(error: Throwable): String = when (error) {
+    is ApiException -> when (error.code) {
+        401 -> "انتهت جلسة الدخول. سجّل الدخول مرة أخرى."
+        403 -> "ليس لديك صلاحية لتنفيذ هذا الإجراء."
+        404 -> "العنصر المطلوب غير متاح."
+        409 -> "لا يمكن تنفيذ التغيير بهذه الحالة الحالية."
+        413 -> "حجم الملف أكبر من المسموح."
+        429 -> "وصلت إلى الحد المؤقت للمحاولات. جرّب بعد قليل."
+        503 -> "هذه الميزة غير متاحة حاليًا."
+        else -> "تعذّر إكمال الطلب. حاول مرة أخرى."
+    }
+    is IOException -> "تحقق من اتصال الإنترنت ثم حاول مرة أخرى."
+    else -> "حدثت مشكلة غير متوقعة. حاول مرة أخرى."
+}
+
+/** Runs an online action without exposing implementation or infrastructure messages. */
 fun CoroutineScope.launchOnline(
     context: Context,
     onDone: () -> Unit = {},
@@ -148,9 +164,9 @@ fun CoroutineScope.launchOnline(
             block()
             onDone()
         } catch (e: ApiException) {
-            Toast.makeText(context, e.message ?: "", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, userFacingError(e), Toast.LENGTH_SHORT).show()
         } catch (e: IOException) {
-            Toast.makeText(context, R.string.no_connection, Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, userFacingError(e), Toast.LENGTH_SHORT).show()
         } catch (e: JSONException) {
             Toast.makeText(context, R.string.server_reply_invalid, Toast.LENGTH_SHORT).show()
         }
