@@ -705,6 +705,11 @@ export default {
       return await route(request, env);
     } catch (err) {
       if (err instanceof HttpError) return json({ error: err.message }, err.status, err.headers);
+      // Extended authentication helpers (e.g. Google ID-token verification) use the same
+      // status/message contract but live in extended.js to keep the public route small.
+      if (err && Number.isInteger(err.status) && err.status >= 400 && err.status <= 599) {
+        return json({ error: String(err.message || 'request failed') }, err.status);
+      }
       const text = String((err && err.message) || err);
       if (text.indexOf('UNIQUE') !== -1) return json({ error: 'conflict' }, 409);
       console.error(text);
