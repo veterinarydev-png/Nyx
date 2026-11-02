@@ -98,7 +98,7 @@ fun ChatScreen(
         if (uri != null && remoteId != null) {
             scope.launch {
                 try { container.online.sendAttachment(context, remoteId, uri); Toast.makeText(context, "تم إرسال المرفق", Toast.LENGTH_SHORT).show() }
-                catch (e: Exception) { Toast.makeText(context, e.message ?: "فشل إرسال المرفق", Toast.LENGTH_LONG).show() }
+                catch (e: Exception) { Toast.makeText(context, userFacingError(e), Toast.LENGTH_LONG).show() }
             }
         } else if (uri != null) Toast.makeText(context, "المرفقات تتطلب محادثة متصلة بالسيرفر", Toast.LENGTH_LONG).show()
     }
@@ -253,7 +253,7 @@ fun ChatScreen(
                     message = m,
                     onClick = { if (m.mediaId != null) scope.launch {
                         try { container.online.downloadAttachment(context, m.mediaId) }
-                        catch (e: Exception) { Toast.makeText(context, e.message ?: "تعذر فتح المرفق", Toast.LENGTH_LONG).show() }
+                        catch (e: Exception) { Toast.makeText(context, userFacingError(e), Toast.LENGTH_LONG).show() }
                     } },
                     onLongPress = { actionsFor = m },
                 )
@@ -369,7 +369,7 @@ fun ChatScreen(
                                 reportMessageId = ""
                                 reportOpen = false
                             } catch (e: Exception) {
-                                Toast.makeText(context, e.message ?: "تعذر إرسال البلاغ", Toast.LENGTH_LONG).show()
+                                Toast.makeText(context, userFacingError(e), Toast.LENGTH_LONG).show()
                             }
                         }
                     }
