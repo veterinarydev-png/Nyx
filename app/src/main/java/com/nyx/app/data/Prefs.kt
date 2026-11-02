@@ -69,11 +69,12 @@ class Prefs(context: Context) {
     }
 
     // ---- appearance: 0 = system, 1 = light, 2 = dark ----
-    var themeMode by mutableStateOf(sp.getInt("theme_mode", 0))
+    private var _themeMode by mutableStateOf(sp.getInt("theme_mode", 0))
+    val themeMode: Int get() = _themeMode
         private set
 
     fun setThemeMode(mode: Int) {
-        themeMode = mode
+        _themeMode = mode
         sp.edit().putInt("theme_mode", mode).apply()
     }
 
@@ -128,39 +129,44 @@ class Prefs(context: Context) {
     }
 
     // ---- privacy toggles ----
-    var showLastSeen by mutableStateOf(sp.getBoolean("show_last_seen", true))
+    private var _showLastSeen by mutableStateOf(sp.getBoolean("show_last_seen", true))
+    val showLastSeen: Boolean get() = _showLastSeen
         private set
-    var showOnline by mutableStateOf(sp.getBoolean("show_online", true))
+    private var _showOnline by mutableStateOf(sp.getBoolean("show_online", true))
+    val showOnline: Boolean get() = _showOnline
         private set
-    var readReceipts by mutableStateOf(sp.getBoolean("read_receipts", true))
+    private var _readReceipts by mutableStateOf(sp.getBoolean("read_receipts", true))
+    val readReceipts: Boolean get() = _readReceipts
         private set
-    var ghostMode by mutableStateOf(sp.getBoolean("ghost_mode", false))
+    private var _ghostMode by mutableStateOf(sp.getBoolean("ghost_mode", false))
+    val ghostMode: Boolean get() = _ghostMode
         private set
-    var hideNotificationContent by mutableStateOf(sp.getBoolean("hide_notif_content", false))
+    private var _hideNotificationContent by mutableStateOf(sp.getBoolean("hide_notif_content", false))
+    val hideNotificationContent: Boolean get() = _hideNotificationContent
         private set
 
     fun setShowLastSeen(v: Boolean) {
-        showLastSeen = v
+        _showLastSeen = v
         sp.edit().putBoolean("show_last_seen", v).apply()
     }
 
     fun setShowOnline(v: Boolean) {
-        showOnline = v
+        _showOnline = v
         sp.edit().putBoolean("show_online", v).apply()
     }
 
     fun setReadReceipts(v: Boolean) {
-        readReceipts = v
+        _readReceipts = v
         sp.edit().putBoolean("read_receipts", v).apply()
     }
 
     fun setGhostMode(v: Boolean) {
-        ghostMode = v
+        _ghostMode = v
         sp.edit().putBoolean("ghost_mode", v).apply()
     }
 
     fun setHideNotificationContent(v: Boolean) {
-        hideNotificationContent = v
+        _hideNotificationContent = v
         sp.edit().putBoolean("hide_notif_content", v).apply()
     }
 
@@ -220,12 +226,12 @@ class Prefs(context: Context) {
         displayName = ""
         username = ""
         bio = ""
-        themeMode = 0
-        showLastSeen = true
-        showOnline = true
-        readReceipts = true
-        ghostMode = false
-        hideNotificationContent = false
+        _themeMode = 0
+        _showLastSeen = true
+        _showOnline = true
+        _readReceipts = true
+        _ghostMode = false
+        _hideNotificationContent = false
         lockEnabled = false
         biometricEnabled = false
         screenProtection = Rules.DEFAULT_SCREEN_PROTECTION
