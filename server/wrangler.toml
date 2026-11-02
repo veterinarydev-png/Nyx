@@ -9,6 +9,9 @@ database_name = "nyx-db"
 database_id = "095c7a1f-90f3-408c-a1c2-807b07f95a1f"
 migrations_dir = "migrations"
 
+[[send_email]]
+name = "EMAIL"
+
 # R2 binding is added by deploy-server.yml only after the account has R2 enabled.
 # Without it, the Worker still runs; media endpoints return HTTP 503 until R2 is enabled.
 

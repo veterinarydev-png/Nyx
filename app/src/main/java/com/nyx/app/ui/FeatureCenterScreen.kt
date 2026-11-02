@@ -83,6 +83,7 @@ fun FeatureCenterScreen(
     var groupPreferenceRefresh by remember { mutableStateOf(0) }
     var selectedGroupName by rememberSaveable { mutableStateOf("") }
     var groupInput by rememberSaveable { mutableStateOf("") }
+    var groupStickerPickerOpen by rememberSaveable { mutableStateOf(false) }
     var groupMemberUsername by rememberSaveable { mutableStateOf("") }
     val groups = remember { mutableStateListOf<JSONObject>() }
     val groupMessages = remember { mutableStateListOf<JSONObject>() }
@@ -475,7 +476,21 @@ fun FeatureCenterScreen(
                                                     catch (e: Exception) { Toast.makeText(context, userFacingError(e), Toast.LENGTH_LONG).show() }
                                                 } })
                                         }
-                                        if (msg.optString("body").isNotBlank()) Text(msg.optString("body"))
+                                        val sticker = StickerCatalog.decode(msg.optString("body"))
+                                        if (sticker != null) {
+                                            Text(sticker.emoji, style = MaterialTheme.typography.displayLarge)
+                                            Text(sticker.label, style = MaterialTheme.typography.labelSmall)
+                                        } else if (msg.optString("body").startsWith("NYX_LOCATION:")) {
+                                            val location = runCatching { JSONObject(msg.optString("body").removePrefix("NYX_LOCATION:")) }.getOrNull()
+                                            TextButton(onClick = {
+                                                val lat = location?.optDouble("lat", Double.NaN) ?: Double.NaN
+                                                val lon = location?.optDouble("lon", Double.NaN) ?: Double.NaN
+                                                if (lat.isFinite() && lon.isFinite()) runCatching {
+                                                    context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                                        android.net.Uri.parse("https://www.google.com/maps/search/?api=1&query=" + lat + "," + lon)))
+                                                }
+                                            }) { Text("📍 موقع على الخريطة") }
+                                        } else if (msg.optString("body").isNotBlank()) Text(msg.optString("body"))
                                         TextButton(onClick = { scope.launch { try {
                                             container.api.call("POST", "/v1/reports", JSONObject()
                                                 .put("target_username", msg.optString("username"))
@@ -501,6 +516,7 @@ fun FeatureCenterScreen(
                             } catch (e: Exception) { notice = userFacingError(e) } } }, enabled = groupMemberUsername.isNotBlank()) { Text("إزالة") }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            TextButton(onClick = { groupStickerPickerOpen = true }) { Text("ستيكر") }
                             TextButton(onClick = { groupAttachmentPicker.launch("*/*") }) { Text("إرفاق") }
                             OutlinedTextField(groupInput, { groupInput = it }, label = { Text("رسالة المجموعة") }, modifier = Modifier.weight(1f))
                             Button(onClick = { scope.launch { try {
@@ -508,6 +524,16 @@ fun FeatureCenterScreen(
                                 groupInput = ""; loadGroupMessages(selectedGroup)
                             } catch (e: Exception) { notice = userFacingError(e) } } }, enabled = groupInput.isNotBlank()) { Text("إرسال") }
                         }
+                        LocationShareControls(
+                            container = container,
+                            scopeType = "group",
+                            scopeId = selectedGroup,
+                            sendOneShot = { marker ->
+                                container.api.call("POST", "/v1/groups/$selectedGroup/messages",
+                                    JSONObject().put("client_id", java.util.UUID.randomUUID().toString()).put("body", marker))
+                                loadGroupMessages(selectedGroup)
+                            },
+                        )
                     }
                 }
                 "report" -> {
@@ -755,6 +781,7 @@ fun FeatureCenterScreen(
                                 } }
                             }
                             if (role == "super_admin") {
+                                SuperAdminTools(container)
                                 HorizontalDivider(); Text("إنشاء Admin عادي", style = MaterialTheme.typography.titleSmall)
                                 OutlinedTextField(newAdminUsername, { newAdminUsername = it }, label = { Text("اسم المستخدم") }, modifier = Modifier.fillMaxWidth())
                                 OutlinedTextField(newAdminPassword, { newAdminPassword = it }, label = { Text("كلمة مرور أولية (12 حرفًا على الأقل)") }, modifier = Modifier.fillMaxWidth())
@@ -897,6 +924,22 @@ fun FeatureCenterScreen(
             }
         }
     }
+    if (groupStickerPickerOpen) {
+        StickerPickerDialog(
+            onDismiss = { groupStickerPickerOpen = false },
+            onSelected = { sticker ->
+                groupStickerPickerOpen = false
+                scope.launch {
+                    try {
+                        container.api.call("POST", "/v1/groups/$selectedGroup/messages",
+                            JSONObject().put("client_id", java.util.UUID.randomUUID().toString()).put("body", StickerCatalog.encode(sticker)))
+                        loadGroupMessages(selectedGroup)
+                    } catch (e: Exception) { notice = userFacingError(e) }
+                }
+            },
+        )
+    }
+
     groupActionsFor?.let { group ->
         val groupId = group.optString("id")
         val pinned = container.prefs.scopeFlag("group", groupId, "pinned")
@@ -1005,4 +1048,84 @@ private fun LiveVideoPreview(engine: ParentLiveRtcEngine, childSide: Boolean) {
     }
     DisposableEffect(renderer) { onDispose { renderer.release() } }
     AndroidView(factory = { renderer }, modifier = Modifier.fillMaxWidth().height(220.dp))
+}
+
+
+@Composable
+private fun SuperAdminTools(container: AppContainer) {
+    val scope = rememberCoroutineScope()
+    val sessions = remember { mutableStateListOf<JSONObject>() }
+    var overview by remember { mutableStateOf<JSONObject?>(null) }
+    var search by rememberSaveable { mutableStateOf("") }
+    var targetUserId by rememberSaveable { mutableStateOf("") }
+    var notice by remember { mutableStateOf("") }
+
+    suspend fun refresh() {
+        try {
+            overview = container.api.call("GET", "/v1/admin/overview")
+            val query = if (search.isBlank()) "" else "?q=" + java.net.URLEncoder.encode(search, "UTF-8")
+            val response = container.api.call("GET", "/v1/admin/sessions" + query)
+            sessions.clear()
+            val rows = response.optJSONArray("sessions") ?: JSONArray()
+            for (i in 0 until rows.length()) sessions.add(rows.getJSONObject(i))
+            notice = ""
+        } catch (e: Exception) { notice = userFacingError(e) }
+    }
+    LaunchedEffect(Unit) { refresh() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("مركز تحكم Super Admin", style = MaterialTheme.typography.titleLarge)
+        Text("أدوات إدارة النظام والجلسات على مستوى جميع الحسابات. كل عملية إدارية حساسة تُسجل في سجل التدقيق.", style = MaterialTheme.typography.bodySmall)
+        overview?.let { o ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("مؤشرات النظام", style = MaterialTheme.typography.titleMedium)
+                    Text("المستخدمون: " + o.optInt("users") + " · النشطون: " + o.optInt("active_users") + " · الموقوفون: " + o.optInt("suspended_users"))
+                    Text("المجموعات: " + o.optInt("groups") + " · الرسائل: " + o.optInt("messages") + " · البلاغات المفتوحة: " + o.optInt("open_reports"))
+                    Text("الأدمنز: " + o.optInt("admins") + " · الجلسات النشطة: " + o.optInt("active_sessions") + " · أجهزة Push: " + o.optInt("registered_push_devices"))
+                    Text("حسابات جديدة خلال 24 ساعة: " + o.optInt("new_users_24h") + " · محاولات دخول: " + o.optInt("login_attempts_24h"))
+                }
+            }
+        }
+        Text("الجلسات النشطة على المنصة", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(search, { search = it }, label = { Text("بحث باسم المستخدم أو الجهاز") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Button(onClick = { scope.launch { refresh() } }) { Text("بحث / تحديث") }
+            TextButton(onClick = { search = ""; scope.launch { refresh() } }) { Text("مسح") }
+        }
+        LazyColumn(Modifier.height(230.dp)) {
+            items(sessions, key = { it.optString("session_id") }) { session ->
+                Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                    Text("@" + session.optString("username") + " · " + session.optString("device_name") + " (" + session.optString("platform") + ")")
+                    Text("آخر نشاط: " + formatDateTime(session.optLong("last_seen_at")), style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = { scope.launch {
+                        try {
+                            container.api.call("DELETE", "/v1/admin/sessions/" + session.optString("session_id"))
+                            notice = "تم إنهاء جلسة الجهاز."
+                            refresh()
+                        } catch (e: Exception) { notice = userFacingError(e) }
+                    } }) { Text("إنهاء الجلسة") }
+                    HorizontalDivider()
+                }
+            }
+        }
+        Text("إجراءات حساب متقدمة", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(targetUserId, { targetUserId = it.trim() }, label = { Text("معرّف الحساب") }, modifier = Modifier.fillMaxWidth())
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            TextButton(onClick = { scope.launch {
+                try {
+                    val result = container.api.call("DELETE", "/v1/admin/users/" + targetUserId + "/sessions")
+                    notice = "تم إنهاء " + result.optInt("revoked") + " جلسة للحساب."
+                    refresh()
+                } catch (e: Exception) { notice = userFacingError(e) }
+            } }, enabled = targetUserId.isNotBlank()) { Text("إنهاء كل الجلسات") }
+            TextButton(onClick = { scope.launch {
+                try {
+                    container.api.call("DELETE", "/v1/admin/users/" + targetUserId + "/recovery")
+                    notice = "تم إلغاء مفتاح الاسترداد الحالي."
+                } catch (e: Exception) { notice = userFacingError(e) }
+            } }, enabled = targetUserId.isNotBlank()) { Text("إلغاء مفتاح الاسترداد") }
+        }
+        if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.error)
+    }
 }

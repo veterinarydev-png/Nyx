@@ -22,6 +22,8 @@ jobs:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       NYX_FCM_SERVICE_ACCOUNT_JSON: ${{ secrets.NYX_FCM_SERVICE_ACCOUNT_JSON }}
+      NYX_GOOGLE_CLIENT_ID: ${{ secrets.NYX_GOOGLE_CLIENT_ID }}
+      NYX_EMAIL_FROM: ${{ secrets.NYX_EMAIL_FROM }}
       NYX_SUPER_ADMIN_BOOTSTRAP_SECRET: ${{ secrets.NYX_SUPER_ADMIN_BOOTSTRAP_SECRET }}
       NYX_TURN_KEY_ID: ${{ secrets.PARENTAL_TURN_KEY_ID }}
       NYX_TURN_API_TOKEN: ${{ secrets.PARENTAL_TURN_API_TOKEN }}
@@ -71,6 +73,12 @@ jobs:
           fi
           if [ -n "$NYX_SUPER_ADMIN_BOOTSTRAP_SECRET" ]; then
             printf '%s' "$NYX_SUPER_ADMIN_BOOTSTRAP_SECRET" | npx wrangler secret put SUPER_ADMIN_BOOTSTRAP_SECRET
+          fi
+          if [ -n "$NYX_GOOGLE_CLIENT_ID" ]; then
+            printf '%s' "$NYX_GOOGLE_CLIENT_ID" | npx wrangler secret put GOOGLE_CLIENT_ID
+          fi
+          if [ -n "$NYX_EMAIL_FROM" ]; then
+            printf '%s' "$NYX_EMAIL_FROM" | npx wrangler secret put EMAIL_FROM
           fi
 
       - name: Configure TURN free-tier safety secrets (optional)

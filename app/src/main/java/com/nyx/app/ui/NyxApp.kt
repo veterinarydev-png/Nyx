@@ -92,9 +92,19 @@ private fun MainFlow(container: AppContainer) {
                 stack = when (destination) {
                     "chats" -> "home"
                     "groups" -> "features/groups"
+                    "nearby" -> "nearby"
+                    "security" -> "security"
                     else -> "settings"
                 }
             },
+        )
+        current == "nearby" -> NearbyScreen(
+            container = container,
+            onBack = { stack = screens.dropLast(1).joinToString("|") },
+        )
+        current == "security" -> SecurityCenterScreen(
+            container = container,
+            onBack = { stack = screens.dropLast(1).joinToString("|") },
         )
         current == "settings" -> SettingsScreen(
             container = container,
@@ -103,6 +113,8 @@ private fun MainFlow(container: AppContainer) {
                 stack = when (destination) {
                     "chats" -> "home"
                     "groups" -> "features/groups"
+                    "nearby" -> "nearby"
+                    "security" -> "security"
                     else -> "settings"
                 }
             },

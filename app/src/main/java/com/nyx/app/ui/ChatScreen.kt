@@ -90,6 +90,7 @@ fun ChatScreen(
     var actionsFor by remember { mutableStateOf<Message?>(null) }
     var reactFor by remember { mutableStateOf<Message?>(null) }
     var reportOpen by rememberSaveable { mutableStateOf(false) }
+    var stickerPickerOpen by rememberSaveable { mutableStateOf(false) }
     var reportReason by rememberSaveable { mutableStateOf("مضايقة أو إساءة") }
     var reportDetails by rememberSaveable { mutableStateOf("") }
     var reportMessageId by rememberSaveable { mutableStateOf("") }
@@ -221,6 +222,7 @@ fun ChatScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         if (current?.isRemote == true && current.canSend) {
+                            TextButton(onClick = { stickerPickerOpen = true }) { Text("ستيكر") }
                             IconButton(onClick = { attachmentPicker.launch("*/*") }) {
                                 Icon(Icons.Filled.AttachFile, contentDescription = "إرفاق ملف")
                             }
@@ -238,6 +240,23 @@ fun ChatScreen(
                                 contentDescription = stringResource(R.string.send),
                             )
                         }
+                    }
+                    if (current?.isRemote == true && current.canSend && !current.isSaved) {
+                        LocationShareControls(
+                            container = container,
+                            scopeType = "direct",
+                            scopeId = current.remoteId.orEmpty(),
+                            sendOneShot = { marker ->
+                                container.api.call(
+                                    "POST", "/v1/messages",
+                                    org.json.JSONObject()
+                                        .put("conv_id", current.remoteId)
+                                        .put("client_id", java.util.UUID.randomUUID().toString())
+                                        .put("body", marker),
+                                )
+                                container.sync.syncOnce()
+                            },
+                        )
                     }
                 }
             }
@@ -259,6 +278,19 @@ fun ChatScreen(
                 )
             }
         }
+    }
+
+    if (stickerPickerOpen) {
+        StickerPickerDialog(
+            onDismiss = { stickerPickerOpen = false },
+            onSelected = { sticker ->
+                stickerPickerOpen = false
+                scope.launch {
+                    chats.send(conversationId, StickerCatalog.encode(sticker), null)
+                    container.sync.syncOnce()
+                }
+            },
+        )
     }
 
     actionsFor?.let { m ->
@@ -429,6 +461,7 @@ private fun RequestBar(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(message: Message, onClick: () -> Unit, onLongPress: () -> Unit) {
+    val context = LocalContext.current
     val now = System.currentTimeMillis()
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
@@ -466,7 +499,23 @@ private fun MessageBubble(message: Message, onClick: () -> Unit, onLongPress: ()
                     if (message.mediaId != null) {
                         Text(text = "📎 مرفق · اضغط للفتح", color = MaterialTheme.colorScheme.primary)
                     }
-                    if (message.body.isNotBlank()) Text(text = message.body)
+                    val sticker = StickerCatalog.decode(message.body)
+                    val location = if (message.body.startsWith("NYX_LOCATION:")) {
+                        runCatching { org.json.JSONObject(message.body.removePrefix("NYX_LOCATION:")) }.getOrNull()
+                    } else null
+                    if (sticker != null) {
+                        Text(sticker.emoji, style = MaterialTheme.typography.displayLarge)
+                        Text(sticker.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (location != null) {
+                        val lat = location.optDouble("lat", Double.NaN)
+                        val lon = location.optDouble("lon", Double.NaN)
+                        TextButton(onClick = {
+                            if (lat.isFinite() && lon.isFinite()) runCatching {
+                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                    android.net.Uri.parse("https://www.google.com/maps/search/?api=1&query=" + lat + "," + lon)))
+                            }
+                        }) { Text("📍 موقع على الخريطة") }
+                    } else if (message.body.isNotBlank()) Text(text = message.body)
                 }
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

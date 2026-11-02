@@ -44,6 +44,9 @@ import com.nyx.app.R
 import com.nyx.app.domain.Rules
 import com.nyx.app.net.SyncStatus
 import com.nyx.app.security.BiometricAuth
+import com.nyx.app.security.NyxGoogleAuth
+import java.time.LocalDate
+import java.time.Period
 import com.nyx.app.security.PinHasher
 import kotlinx.coroutines.launch
 
@@ -64,6 +67,17 @@ fun SettingsScreen(
     var pinSetup by remember { mutableStateOf(false) }
     var pinDisable by remember { mutableStateOf(false) }
     var wipeConfirm by remember { mutableStateOf(false) }
+    var passwordResetOpen by remember { mutableStateOf(false) }
+    var recoveryCodeOpen by remember { mutableStateOf(false) }
+    var googleProfileOpen by remember { mutableStateOf(false) }
+    var googlePendingToken by remember { mutableStateOf("") }
+    var myEmail by remember { mutableStateOf("") }
+    var myPhone by remember { mutableStateOf("") }
+    var myBirthDate by remember { mutableStateOf("") }
+    var accountDetailsOpen by remember { mutableStateOf(false) }
+    var emailVerified by remember { mutableStateOf(false) }
+    var emailCode by remember { mutableStateOf("") }
+    var emailVerifyOpen by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = { NyxTopBar(title = stringResource(R.string.settings), onBack = onBack) },
@@ -160,6 +174,20 @@ fun SettingsScreen(
             SectionTitle(R.string.account)
             if (prefs.loggedIn) {
                 Text(text = stringResource(R.string.connected_as, prefs.accountUsername))
+                androidx.compose.runtime.LaunchedEffect(prefs.loggedIn) {
+                    if (prefs.loggedIn) runCatching {
+                        val me = container.api.call("GET", "/v1/me")
+                        myEmail = me.optString("email")
+                        myPhone = me.optString("phone_e164")
+                        myBirthDate = me.optString("birth_date")
+                        emailVerified = me.optBoolean("email_verified")
+                    }
+                }
+                TextButton(onClick = { accountDetailsOpen = true }) { Text("تعديل بيانات الحساب") }
+                if (myEmail.isNotBlank()) {
+                    Text("البريد: " + myEmail + if (emailVerified) " · موثّق" else " · غير موثّق")
+                    if (!emailVerified) TextButton(onClick = { emailVerifyOpen = true }) { Text("تأكيد البريد الإلكتروني") }
+                }
                 Text(
                     text = stringResource(
                         when (syncStatus) {
@@ -176,6 +204,8 @@ fun SettingsScreen(
                     TextButton(onClick = { scope.launch { container.sync.syncOnce() } }) {
                         Text(stringResource(R.string.sync_now))
                     }
+                    TextButton(onClick = { onNavigateMain("security") }) { Text("الأجهزة والاسترداد") }
+                    TextButton(onClick = { onNavigateMain("nearby") }) { Text("Nearby") }
                     TextButton(onClick = { scope.launch { container.online.logout(container.currentPushToken) } }) {
                         Text(stringResource(R.string.log_out))
                     }
@@ -230,16 +260,99 @@ fun SettingsScreen(
         }
     }
 
+    if (accountDetailsOpen) {
+        AccountDetailsDialog(
+            initialEmail = myEmail,
+            initialPhone = myPhone,
+            initialBirthDate = myBirthDate,
+            onDismiss = { accountDetailsOpen = false },
+            onSave = { email, phone, birth ->
+                container.online.updateAccountProfile(email, phone, birth)
+                myEmail = email.trim().lowercase()
+                myPhone = phone.trim()
+                myBirthDate = birth.trim()
+                emailVerified = container.online.updateAccountProfile(email, phone, birth)
+                if (!emailVerified) {
+                    emailVerifyOpen = true
+                    runCatching { container.online.requestEmailVerification() }
+                }
+            },
+        )
+    }
+
+    if (emailVerifyOpen) {
+        AlertDialog(
+            onDismissRequest = { emailVerifyOpen = false; emailCode = "" },
+            title = { Text("تأكيد البريد الإلكتروني") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("أرسل رمزًا إلى بريدك ثم أدخله لتأكيد العنوان وإتاحة استعادة كلمة المرور.")
+                    OutlinedTextField(emailCode, { emailCode = it.filter(Char::isDigit).take(6) }, label = { Text("رمز التحقق") }, singleLine = true)
+                }
+            },
+            confirmButton = {
+                Row {
+                    TextButton(onClick = {
+                        scope.launchOnline(context) { container.online.requestEmailVerification() }
+                    }) { Text("إرسال رمز جديد") }
+                    TextButton(enabled = emailCode.length == 6, onClick = {
+                        scope.launchOnline(context, onDone = { emailVerifyOpen = false; emailCode = ""; emailVerified = true }) {
+                            container.online.confirmEmailVerification(emailCode)
+                        }
+                    }) { Text("تأكيد") }
+                }
+            },
+            dismissButton = { TextButton(onClick = { emailVerifyOpen = false; emailCode = "" }) { Text("إلغاء") } },
+        )
+    }
+    if (passwordResetOpen) {
+        PasswordResetDialog(
+            onDismiss = { passwordResetOpen = false },
+            requestCode = { email -> container.online.requestPasswordReset(accountEndpoint, email) },
+            resetPassword = { email, code, password -> container.online.resetPassword(accountEndpoint, email, code, password) },
+        )
+    }
+
+    if (googleProfileOpen) {
+        GoogleProfileDialog(
+            onDismiss = { googleProfileOpen = false; googlePendingToken = "" },
+            onSubmit = { username, phone, birthDate ->
+                scope.launchOnline(context, onDone = { googleProfileOpen = false; googlePendingToken = "" }) {
+                    container.online.googleSignIn(accountEndpoint, googlePendingToken, username, phone, birthDate, prefs.displayName)
+                }
+            },
+        )
+    }
     authMode?.let { mode ->
         AuthDialog(
             register = mode == "register",
-            onSubmit = { password ->
+            displayName = prefs.displayName,
+            username = prefs.username,
+            googleEnabled = BuildConfig.GOOGLE_SERVER_CLIENT_ID.isNotBlank(),
+            onSubmit = { password, email, phone, birthDate ->
                 scope.launchOnline(context, onDone = { authMode = null }) {
                     if (mode == "register") {
-                        container.online.register(accountEndpoint, prefs.username, prefs.displayName, password)
+                        container.online.register(accountEndpoint, prefs.username, prefs.displayName, password, email, phone, birthDate)
+                        runCatching { container.online.requestEmailVerification() }
                     } else {
                         container.online.login(accountEndpoint, prefs.username, password)
                     }
+                }
+            },
+            onForgotPassword = { passwordResetOpen = true; authMode = null },
+            onRecoveryCode = { recoveryCodeOpen = true; authMode = null },
+            onGoogle = {
+                scope.launch {
+                    try {
+                        val token = NyxGoogleAuth.getIdToken(context, BuildConfig.GOOGLE_SERVER_CLIENT_ID)
+                        try {
+                            container.online.googleSignIn(accountEndpoint, token)
+                            authMode = null
+                            Toast.makeText(context, "تم تسجيل الدخول باستخدام Google", Toast.LENGTH_SHORT).show()
+                        } catch (e: com.nyx.app.net.ApiException) {
+                            if (e.code == 409) { googlePendingToken = token; googleProfileOpen = true } else throw e
+                        }
+                    } catch (e: Exception) { Toast.makeText(context, userFacingError(e), Toast.LENGTH_LONG).show() }
                 }
             },
             onDismiss = { authMode = null },
@@ -481,22 +594,42 @@ private fun PinDisableDialog(
 }
 
 @Composable
-private fun AuthDialog(register: Boolean, onSubmit: (String) -> Unit, onDismiss: () -> Unit) {
+private fun AuthDialog(
+    register: Boolean,
+    displayName: String,
+    username: String,
+    googleEnabled: Boolean,
+    onSubmit: (password: String, email: String, phone: String, birthDate: String) -> Unit,
+    onForgotPassword: () -> Unit,
+    onRecoveryCode: () -> Unit,
+    onGoogle: () -> Unit,
+    onDismiss: () -> Unit,
+) {
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var birthDate by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
+    val age = remember(birthDate) {
+        runCatching { Period.between(LocalDate.parse(birthDate), LocalDate.now()).years }.getOrNull()
+    }
     AlertDialog(
         properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
         onDismissRequest = onDismiss,
         title = { Text(stringResource(if (register) R.string.create_account else R.string.log_in)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (register) {
+                    Text("الاسم: " + displayName + " · @" + username, style = MaterialTheme.typography.bodyMedium)
+                    OutlinedTextField(email, { email = it.trim().take(254); error = false }, label = { Text("البريد الإلكتروني") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(phone, { phone = it.filter { c -> c.isDigit() || c == '+' }.take(16); error = false }, label = { Text("رقم الهاتف مع مفتاح الدولة مثل +2010…") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    OutlinedTextField(birthDate, { birthDate = it.take(10); error = false }, label = { Text("تاريخ الميلاد YYYY-MM-DD") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Text("العمر: " + (age?.takeIf { it in 0..120 }?.toString() ?: "يُحسب من تاريخ الميلاد"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
                 OutlinedTextField(
                     value = password,
-                    onValueChange = {
-                        password = it
-                        error = false
-                    },
+                    onValueChange = { password = it; error = false },
                     label = { Text(stringResource(R.string.password)) },
                     singleLine = true,
                     isError = error,
@@ -507,10 +640,7 @@ private fun AuthDialog(register: Boolean, onSubmit: (String) -> Unit, onDismiss:
                 if (register) {
                     OutlinedTextField(
                         value = confirm,
-                        onValueChange = {
-                            confirm = it
-                            error = false
-                        },
+                        onValueChange = { confirm = it; error = false },
                         label = { Text(stringResource(R.string.confirm_password)) },
                         singleLine = true,
                         isError = error,
@@ -521,22 +651,108 @@ private fun AuthDialog(register: Boolean, onSubmit: (String) -> Unit, onDismiss:
                 }
                 if (error) {
                     Text(
-                        text = stringResource(R.string.password_invalid),
+                        text = if (register) "راجع البريد والهاتف وتاريخ الميلاد وكلمة المرور." else stringResource(R.string.password_invalid),
                         color = MaterialTheme.colorScheme.error,
                     )
+                }
+                if (!register) {
+                    TextButton(onClick = onForgotPassword) { Text("نسيت كلمة المرور؟") }
+                    TextButton(onClick = onRecoveryCode) { Text("استعادة بمفتاح احتياطي") }
+                }
+                TextButton(onClick = onGoogle, enabled = googleEnabled) {
+                    Text(if (googleEnabled) "المتابعة باستخدام Google" else "Google — يحتاج إعداد OAuth")
                 }
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                val valid = Rules.isValidPassword(password) && (!register || password == confirm)
-                if (valid) onSubmit(password) else error = true
-            }) {
-                Text(stringResource(R.string.ok))
+                val validDate = runCatching {
+                    val date = LocalDate.parse(birthDate)
+                    !date.isAfter(LocalDate.now()) && Period.between(date, LocalDate.now()).years <= 120
+                }.getOrDefault(false)
+                val validProfile = !register || (
+                    email.matches(Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) &&
+                    phone.matches(Regex("^\\+[1-9][0-9]{7,14}$")) && validDate
+                )
+                val valid = Rules.isValidPassword(password) && (!register || password == confirm) && validProfile
+                if (valid) onSubmit(password, email, phone, birthDate) else error = true
+            }) { Text(stringResource(R.string.ok)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
+    )
+}
+
+@Composable
+private fun GoogleProfileDialog(
+    onDismiss: () -> Unit,
+    onSubmit: (username: String, phone: String, birthDate: String) -> Unit,
+) {
+    var username by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var birthDate by remember { mutableStateOf("") }
+    var invalid by remember { mutableStateOf(false) }
+    AlertDialog(
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        onDismissRequest = onDismiss,
+        title = { Text("استكمال حساب Google") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("نحتاج اسم مستخدم ورقم هاتف وتاريخ ميلاد لإكمال إنشاء حساب Nyx.")
+                OutlinedTextField(username, { username = it.filter { c -> c.isLetterOrDigit() || c == '_' }.take(20) }, label = { Text("اسم المستخدم") }, singleLine = true)
+                OutlinedTextField(phone, { phone = it.filter { c -> c.isDigit() || c == '+' }.take(16) }, label = { Text("رقم الهاتف الدولي") }, singleLine = true)
+                OutlinedTextField(birthDate, { birthDate = it.take(10) }, label = { Text("تاريخ الميلاد YYYY-MM-DD") }, singleLine = true)
+                if (invalid) Text("تحقق من البيانات. اسم المستخدم من 3 إلى 20 حرفًا والهاتف يبدأ بعلامة +.", color = MaterialTheme.colorScheme.error)
             }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        confirmButton = {
+            TextButton(onClick = {
+                val validDate = runCatching {
+                    val date = LocalDate.parse(birthDate)
+                    !date.isAfter(LocalDate.now()) && Period.between(date, LocalDate.now()).years <= 120
+                }.getOrDefault(false)
+                if (username.matches(Regex("^[A-Za-z0-9_]{3,20}$")) && phone.matches(Regex("^\\+[1-9][0-9]{7,14}$")) && validDate) {
+                    onSubmit(username, phone, birthDate)
+                } else invalid = true
+            }) { Text("إكمال الحساب") }
         },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("إلغاء") } },
+    )
+}
+
+@Composable
+private fun RecoveryCodeResetDialog(
+    onDismiss: () -> Unit,
+    onRecover: suspend (username: String, code: String, password: String) -> Unit,
+) {
+    var username by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("استعادة الحساب بمفتاح احتياطي") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("أدخل اسم المستخدم ومفتاح الاسترداد المكوّن من 32 رقمًا/حرفًا، ثم كلمة مرور جديدة.")
+                OutlinedTextField(username, { username = it.take(20) }, label = { Text("اسم المستخدم") }, singleLine = true)
+                OutlinedTextField(code, { code = it.filter { c -> c.isLetterOrDigit() }.take(32) }, label = { Text("مفتاح الاسترداد") }, singleLine = true)
+                OutlinedTextField(password, { password = it.take(128) }, label = { Text("كلمة المرور الجديدة (12 حرفًا على الأقل)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = !busy && username.isNotBlank() && code.length == 32 && password.length >= 12, onClick = {
+                busy = true
+                scope.launch {
+                    try { onRecover(username,code,password); onDismiss() }
+                    catch (e: Exception) { error = userFacingError(e) }
+                    finally { busy = false }
+                }
+            }) { Text(if (busy) "جارٍ الاسترداد…" else "استعادة الحساب") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = onDismiss) { Text("إلغاء") } },
     )
 }
