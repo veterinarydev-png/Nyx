@@ -79,15 +79,33 @@ private fun MainFlow(container: AppContainer) {
     }
 
     when {
-        current == "features" || current.startsWith("features/group/") || current == "features/admin" || current == "features/parent" -> FeatureCenterScreen(
+        current == "features" || current == "features/groups" || current.startsWith("features/group/") || current == "features/admin" || current == "features/parent" -> FeatureCenterScreen(
             container = container,
             initialGroupId = current.takeIf { it.startsWith("features/group/") }?.removePrefix("features/group/"),
-            initialTab = current.takeIf { it == "features/admin" || it == "features/parent" }?.removePrefix("features/"),
+            initialTab = when {
+                current == "features" || current == "features/groups" -> "groups"
+                current.startsWith("features/") -> current.removePrefix("features/")
+                else -> null
+            },
             onBack = { stack = screens.dropLast(1).joinToString("|") },
+            onNavigateMain = { destination ->
+                stack = when (destination) {
+                    "chats" -> "home"
+                    "groups" -> "features/groups"
+                    else -> "settings"
+                }
+            },
         )
         current == "settings" -> SettingsScreen(
             container = container,
             onBack = { stack = screens.dropLast(1).joinToString("|") },
+            onNavigateMain = { destination ->
+                stack = when (destination) {
+                    "chats" -> "home"
+                    "groups" -> "features/groups"
+                    else -> "settings"
+                }
+            },
         )
         current.startsWith("chat/") -> ChatScreen(
             container = container,
@@ -98,7 +116,7 @@ private fun MainFlow(container: AppContainer) {
             container = container,
             onOpenChat = { id -> stack = stack + "|chat/" + id },
             onOpenSettings = { stack = stack + "|settings" },
-            onOpenFeatures = { stack = stack + "|features" },
+            onOpenFeatures = { stack = "features/groups" },
         )
     }
 }
