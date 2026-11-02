@@ -2,6 +2,7 @@ package com.nyx.app.net
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import com.nyx.app.data.Prefs
 import com.nyx.app.domain.Rules
 import kotlinx.coroutines.CancellationException
@@ -13,23 +14,80 @@ class OnlineService(
     private val api: ServerApi,
     private val sync: SyncManager,
 ) {
-    suspend fun register(url: String, username: String, displayName: String, password: String) {
+    suspend fun register(
+        url: String, username: String, displayName: String, password: String,
+        email: String, phoneE164: String, birthDate: String,
+    ) {
         val base = Rules.normalizeServerUrl(url)
         val body = JSONObject()
             .put("username", username)
             .put("display_name", displayName)
             .put("password", password)
+            .put("email", email.trim().lowercase())
+            .put("phone_e164", phoneE164.trim())
+            .put("birth_date", birthDate.trim())
+            .put("device_name", deviceLabel())
+            .put("platform", "android")
         val r = api.call("POST", "/v1/register", body, baseUrl = base)
         prefs.saveSession(base, r.getString("token"), username)
         sync.syncOnce()
     }
-
     suspend fun login(url: String, username: String, password: String) {
         val base = Rules.normalizeServerUrl(url)
         val body = JSONObject().put("username", username).put("password", password)
+            .put("device_name", deviceLabel()).put("platform", "android")
         val r = api.call("POST", "/v1/login", body, baseUrl = base)
         prefs.saveSession(base, r.getString("token"), username)
         sync.syncOnce()
+    }
+
+    suspend fun googleSignIn(url: String, idToken: String, username: String = "", phoneE164: String = "", birthDate: String = "", displayName: String = "") {
+        val base = Rules.normalizeServerUrl(url)
+        val body = JSONObject().put("id_token", idToken).put("username", username)
+            .put("phone_e164", phoneE164).put("birth_date", birthDate).put("display_name", displayName)
+            .put("device_name", deviceLabel()).put("platform", "android")
+        val result = api.call("POST", "/v1/auth/google", body, baseUrl = base)
+        val account = result.optJSONObject("user")
+        val accountName = account?.optString("username").orEmpty().ifBlank { username }
+        prefs.saveSession(base, result.getString("token"), accountName)
+        sync.syncOnce()
+    }
+
+    suspend fun requestPasswordReset(url: String, email: String) {
+        val base = Rules.normalizeServerUrl(url)
+        api.call("POST", "/v1/password/reset-request", JSONObject().put("email", email.trim().lowercase()), baseUrl = base)
+    }
+
+    suspend fun resetPassword(url: String, email: String, code: String, newPassword: String) {
+        val base = Rules.normalizeServerUrl(url)
+        api.call("POST", "/v1/password/reset", JSONObject().put("email", email.trim().lowercase()).put("code", code).put("new_password", newPassword), baseUrl = base)
+    }
+
+    suspend fun updateAccountProfile(email: String, phoneE164: String, birthDate: String): Boolean {
+        val result = api.call(
+            "PUT", "/v1/me/profile",
+            JSONObject().put("email", email.trim().lowercase()).put("phone_e164", phoneE164.trim()).put("birth_date", birthDate.trim()),
+        )
+        return result.optBoolean("email_verified")
+    }
+
+    suspend fun requestEmailVerification() {
+        api.call("POST", "/v1/email/verification/request", JSONObject())
+    }
+
+    suspend fun confirmEmailVerification(code: String) {
+        api.call("POST", "/v1/email/verification/confirm", JSONObject().put("code", code))
+    }
+
+    private fun deviceLabel(): String =
+        (Build.MANUFACTURER + " " + Build.MODEL).trim().take(80).ifBlank { "Android device" }
+    suspend fun recoverAccount(url: String, username: String, recoveryCode: String, newPassword: String) {
+        val base = Rules.normalizeServerUrl(url)
+        api.call(
+            "POST", "/v1/recover",
+            JSONObject().put("username", username).put("recovery_code", recoveryCode).put("new_password", newPassword),
+            baseUrl = base,
+        )
     }
 
     /** Revoke this server token first; always clear it locally even when the device is offline. */

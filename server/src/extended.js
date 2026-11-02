@@ -58,6 +58,104 @@ async function audit(env, actor, action, entityType, entityId, details = {}, req
     .bind(actor.id, action, entityType, String(entityId), JSON.stringify(details), ipHash, Date.now()).run();
 }
 
+function googleBase64UrlBytes(value) {
+  const normalized=value.replace(/-/g,'+').replace(/_/g,'/');
+  const padded=normalized+'='.repeat((4-normalized.length%4)%4);
+  const raw=atob(padded); const out=new Uint8Array(raw.length);
+  for(let i=0;i<raw.length;i++) out[i]=raw.charCodeAt(i);
+  return out;
+}
+async function createGoogleSessionToken(env,userId,now,deviceInfo={}) {
+  const token=Array.from(crypto.getRandomValues(new Uint8Array(32))).map(v=>v.toString(16).padStart(2,'0')).join('');
+  const tokenHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token)))).map(v=>v.toString(16).padStart(2,'0')).join('');
+  const sessionId=id(); const expires=now+30*24*60*60*1000;
+  const deviceName=text(deviceInfo.device_name,80)||'Unknown device'; const platform=text(deviceInfo.platform,20)||'unknown';
+  await env.DB.prepare('INSERT INTO tokens(token_hash,user_id,created_at,expires_at,revoked_at,session_id,device_name,platform,last_seen_at) VALUES(?,?,?,?,NULL,?,?,?,?)').bind(tokenHash,userId,now,expires,sessionId,deviceName,platform,now).run();
+  return token;
+}
+async function verifyGoogleIdToken(token, env) {
+  if (!env.GOOGLE_CLIENT_ID) throw new ExtendedError(503,'Google sign-in is not configured');
+  if (typeof token !== 'string' || token.length < 100 || token.length > 8192) throw new ExtendedError(400,'invalid Google credential');
+  const parts = token.split('.'); if (parts.length !== 3) throw new ExtendedError(401,'invalid Google credential');
+  const header = JSON.parse(new TextDecoder().decode(googleBase64UrlBytes(parts[0])));
+  const claims = JSON.parse(new TextDecoder().decode(googleBase64UrlBytes(parts[1])));
+  if (header.alg !== 'RS256' || !header.kid) throw new ExtendedError(401,'invalid Google credential');
+  const response = await fetch('https://www.googleapis.com/oauth2/v3/certs');
+  if (!response.ok) throw new ExtendedError(503,'Google verification is temporarily unavailable');
+  const keySet = await response.json(); const jwk = (keySet.keys || []).find(k => k.kid === header.kid && k.kty === 'RSA');
+  if (!jwk) throw new ExtendedError(401,'invalid Google credential');
+  const key = await crypto.subtle.importKey('jwk',jwk,{name:'RSASSA-PKCS1-v1_5',hash:'SHA-256'},false,['verify']);
+  const valid = await crypto.subtle.verify('RSASSA-PKCS1-v1_5',key,googleBase64UrlBytes(parts[2]),new TextEncoder().encode(parts[0]+'.'+parts[1]));
+  const now = Math.floor(Date.now()/1000);
+  const audience = Array.isArray(claims.aud) ? claims.aud.includes(env.GOOGLE_CLIENT_ID) : claims.aud === env.GOOGLE_CLIENT_ID;
+  if (!valid || !audience || !['accounts.google.com','https://accounts.google.com'].includes(claims.iss) || claims.exp <= now || claims.iat > now+60 || claims.email_verified !== true || !claims.sub || !claims.email) {
+    throw new ExtendedError(401,'Google credential is invalid or expired');
+  }
+  return claims;
+}
+async function googleAuth(request, env) {
+  const b = await readBodyJson(request);
+  const claims = await verifyGoogleIdToken(b.id_token,env);
+  const email = String(claims.email).toLowerCase();
+  let user = await env.DB.prepare("SELECT id,username,display_name,role FROM users WHERE google_sub=? OR email=? COLLATE NOCASE LIMIT 1").bind(claims.sub,email).first();
+  const now=Date.now();
+  if (user) {
+    await env.DB.prepare('UPDATE users SET google_sub=COALESCE(google_sub,?),email_verified_at=COALESCE(email_verified_at,?) WHERE id=?').bind(claims.sub,now,user.id).run();
+  } else {
+    const username=text(b.username,20); const phone=text(b.phone_e164,16); const birthDate=text(b.birth_date,10);
+    const displayName=text(b.display_name || claims.name,50);
+    if (!/^[A-Za-z0-9_]{3,20}$/.test(username) || !/^\+[1-9][0-9]{7,14}$/.test(phone) || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate) || Number.isNaN(Date.parse(birthDate)) || Date.parse(birthDate)>Date.now() || !displayName) {
+      throw new ExtendedError(409,'complete username, phone number and birth date to create the account');
+    }
+    const duplicate = await env.DB.prepare('SELECT id FROM users WHERE username=? COLLATE NOCASE OR phone_e164=?').bind(username,phone).first();
+    if (duplicate) throw new ExtendedError(409,'username or phone number is already in use');
+    const salt = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(v=>v.toString(16).padStart(2,'0')).join('');
+    const randomPassword = Array.from(crypto.getRandomValues(new Uint8Array(32))).map(v=>v.toString(16).padStart(2,'0')).join('');
+    const passwordKey = await crypto.subtle.importKey('raw',new TextEncoder().encode(randomPassword),'PBKDF2',false,['deriveBits']);
+    const saltBytes = new Uint8Array(salt.match(/../g).map(h=>parseInt(h,16)));
+    const bits = await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:saltBytes,iterations:100000},passwordKey,256);
+    const passHash = Array.from(new Uint8Array(bits)).map(v=>v.toString(16).padStart(2,'0')).join('');
+    const uid=id();
+    await env.DB.prepare("INSERT INTO users(id,username,display_name,pass_salt,pass_hash,created_at,role,email,phone_e164,birth_date,email_verified_at,google_sub) VALUES(?,?,?,?,?,?, 'user',?,?,?,?,?)")
+      .bind(uid,username,displayName,salt,passHash,now,email,phone,birthDate,now,claims.sub).run();
+    user={id:uid,username,display_name:displayName,role:'user'};
+  }
+  const token = await createGoogleSessionToken(env,user.id,now,b);
+  return out({token:token,expires_at:now+30*24*60*60*1000,user:{id:user.id,username:user.username,display_name:user.display_name,email:email}});
+}
+async function requestEmailVerification(request, env, me) {
+  const user = await env.DB.prepare('SELECT email,email_verified_at FROM users WHERE id=?').bind(me.id).first();
+  if (!user || !user.email) throw new ExtendedError(400,'add an email address first');
+  if (user.email_verified_at) return out({ok:true,verified:true});
+  if (!env.EMAIL || !env.EMAIL_FROM) throw new ExtendedError(503,'email verification is not configured');
+  const last=await env.DB.prepare('SELECT created_at FROM email_verification_codes WHERE user_id=? ORDER BY created_at DESC LIMIT 1').bind(me.id).first();
+  if (last && Date.now()-last.created_at < 60000) throw new ExtendedError(429,'wait before requesting another verification email');
+  const code=String(crypto.getRandomValues(new Uint32Array(1))[0]%1000000).padStart(6,'0');
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('nyx:email-verify:'+me.id+':'+code));
+  const codeHash=Array.from(new Uint8Array(hash)).map(v=>v.toString(16).padStart(2,'0')).join('');
+  const now=Date.now();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM email_verification_codes WHERE user_id=?').bind(me.id),
+    env.DB.prepare('INSERT INTO email_verification_codes(id,user_id,code_hash,expires_at,attempts,created_at,used_at) VALUES(?,?,?,?,0,?,NULL)').bind(id(),me.id,codeHash,now+15*60*1000,now)
+  ]);
+  await env.EMAIL.send({to:user.email,from:{email:env.EMAIL_FROM,name:'Nyx'},subject:'تأكيد بريد Nyx',text:'رمز تأكيد بريدك: '+code+'\nينتهي خلال 15 دقيقة.',html:'<p>رمز تأكيد بريد Nyx:</p><h2>'+code+'</h2><p>ينتهي خلال 15 دقيقة.</p>'});
+  return out({ok:true,sent:true});
+}
+async function confirmEmailVerification(request, env, me) {
+  const b=await readBodyJson(request); const code=text(b.code,6);
+  if (!/^\d{6}$/.test(code)) throw new ExtendedError(400,'invalid verification code');
+  const row=await env.DB.prepare('SELECT id,code_hash,expires_at,attempts FROM email_verification_codes WHERE user_id=? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1').bind(me.id).first();
+  const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('nyx:email-verify:'+me.id+':'+code));
+  const hash=Array.from(new Uint8Array(digest)).map(v=>v.toString(16).padStart(2,'0')).join('');
+  if (!row || row.expires_at<=Date.now() || row.attempts>=5 || hash!==row.code_hash) {
+    if (row) await env.DB.prepare('UPDATE email_verification_codes SET attempts=attempts+1 WHERE id=?').bind(row.id).run();
+    throw new ExtendedError(400,'verification code is invalid or expired');
+  }
+  const now=Date.now();
+  await env.DB.batch([env.DB.prepare('UPDATE email_verification_codes SET used_at=? WHERE id=?').bind(now,row.id),env.DB.prepare('UPDATE users SET email_verified_at=? WHERE id=?').bind(now,me.id)]);
+  return out({ok:true,verified:true});
+}
+
 async function capabilities(env, userId) {
   const row = await env.DB.prepare('SELECT capabilities_json, active FROM admin_profiles WHERE user_id=?').bind(userId).first();
   if (!row || row.active !== 1) return [];
@@ -480,7 +578,7 @@ async function adminUserDetail(env, me, userId, request) {
   const user = await env.DB.prepare('SELECT id,username,display_name,role,account_status,created_at FROM users WHERE id=?').bind(userId).first();
   if (!user) throw new ExtendedError(404,'user not found');
   const devices = await env.DB.prepare('SELECT id,platform,created_at,updated_at FROM device_tokens WHERE user_id=?').bind(userId).all();
-  const sessions = await env.DB.prepare('SELECT created_at,expires_at,revoked_at FROM tokens WHERE user_id=? ORDER BY created_at DESC LIMIT 50').bind(userId).all();
+  const sessions = await env.DB.prepare('SELECT session_id,device_name,platform,created_at,last_seen_at,expires_at,revoked_at FROM tokens WHERE user_id=? ORDER BY created_at DESC LIMIT 50').bind(userId).all();
   const groups = await env.DB.prepare('SELECT g.id,g.name,gm.role FROM group_members gm JOIN groups g ON g.id=gm.group_id WHERE gm.user_id=?').bind(userId).all();
   const [sent,received,reportsMade,reportsAgainst] = await Promise.all([
     env.DB.prepare('SELECT COUNT(*) AS n FROM messages WHERE sender_id=?').bind(userId).first(),
@@ -491,6 +589,108 @@ async function adminUserDetail(env, me, userId, request) {
   const activity={sent_messages:sent?.n||0,received_messages:received?.n||0,reports_made:reportsMade?.n||0,reports_against:reportsAgainst?.n||0};
   await audit(env,me,'view_sensitive_user_record','user',userId,{sections:['profile','device_metadata','session_metadata','groups','activity_counts']},request);
   return out({user,devices:devices.results||[],sessions:sessions.results||[],groups:groups.results||[],activity,sensitive_secrets_excluded:true});
+}
+
+async function updateOwnAccountProfile(request,env,me) {
+  const b=await readBodyJson(request);
+  const email=text(b.email,254).toLowerCase();
+  const phone=text(b.phone_e164,16);
+  const birthDate=text(b.birth_date,10);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+      !/^\+[1-9][0-9]{7,14}$/.test(phone) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(birthDate) ||
+      Number.isNaN(Date.parse(birthDate)) || Date.parse(birthDate)>Date.now() ||
+      Date.parse(birthDate)<Date.now()-120*366*86400000) {
+    throw new ExtendedError(400,'valid email, international phone number and birth date are required');
+  }
+  const previous=await env.DB.prepare('SELECT email,phone_e164 FROM users WHERE id=?').bind(me.id).first();
+  if (!previous) throw new ExtendedError(404,'account not found');
+  const duplicate=await env.DB.prepare('SELECT id FROM users WHERE id<>? AND (email=? COLLATE NOCASE OR phone_e164=?) LIMIT 1').bind(me.id,email,phone).first();
+  if (duplicate) throw new ExtendedError(409,'email or phone number is already linked to another account');
+  const emailChanged=(previous.email||'').toLowerCase()!==email;
+  const phoneChanged=(previous.phone_e164||'')!==phone;
+  await env.DB.batch([
+    env.DB.prepare(
+      'UPDATE users SET email=?,phone_e164=?,birth_date=?,email_verified_at=CASE WHEN ?=1 THEN NULL ELSE email_verified_at END,phone_verified_at=CASE WHEN ?=1 THEN NULL ELSE phone_verified_at END WHERE id=?'
+    ).bind(email,phone,birthDate,emailChanged?1:0,phoneChanged?1:0,me.id),
+    ...(emailChanged?[env.DB.prepare('DELETE FROM email_verification_codes WHERE user_id=?').bind(me.id)]:[])
+  ]);
+  await audit(env,me,'update_account_contact_details','user',me.id,{email_changed:emailChanged,phone_changed:phoneChanged},request);
+  return out({ok:true,email:email,phone_e164:phone,birth_date:birthDate,email_verified:!emailChanged && Boolean(previous.email_verified_at),phone_verified:!phoneChanged && Boolean(previous.phone_verified_at)});
+}
+
+async function createRecoveryCode(request, env, me) {
+  const b=await readBodyJson(request);
+  const user=await env.DB.prepare('SELECT pass_salt,pass_hash FROM users WHERE id=?').bind(me.id).first();
+  const password=String(b.current_password||'');
+  const key=await crypto.subtle.importKey('raw',new TextEncoder().encode(password),'PBKDF2',false,['deriveBits']);
+  const salt=new Uint8Array(user.pass_salt.match(/../g).map(h=>parseInt(h,16)));
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt,iterations:100000},key,256);
+  const hash=Array.from(new Uint8Array(bits)).map(v=>v.toString(16).padStart(2,'0')).join('');
+  let diff=hash.length===user.pass_hash.length?0:1;
+  if (!diff) for (let i=0;i<hash.length;i++) diff|=hash.charCodeAt(i)^user.pass_hash.charCodeAt(i);
+  if (diff!==0) throw new ExtendedError(403,'current password is incorrect');
+  const code=Array.from(crypto.getRandomValues(new Uint8Array(16))).map(v=>v.toString(16).padStart(2,'0')).join('');
+  const codeHash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(code)))).map(v=>v.toString(16).padStart(2,'0')).join('');
+  const now=Date.now();
+  await env.DB.prepare('INSERT INTO recovery_credentials(user_id,code_hash,created_at,used_at) VALUES(?,?,?,NULL) ON CONFLICT(user_id) DO UPDATE SET code_hash=excluded.code_hash,created_at=excluded.created_at,used_at=NULL').bind(me.id,codeHash,now).run();
+  await audit(env,me,'create_account_recovery_code','user',me.id,{},request);
+  return out({recovery_code:code,created_at:now,display_once:true});
+}
+async function listOwnSessions(env,me) {
+  const rows=await env.DB.prepare('SELECT session_id,device_name,platform,created_at,last_seen_at,expires_at,session_id=? AS current FROM tokens WHERE user_id=? AND revoked_at IS NULL AND expires_at>? ORDER BY current DESC,last_seen_at DESC LIMIT 50').bind(me.session_id,me.id,Date.now()).all();
+  return out({sessions:rows.results||[]});
+}
+async function revokeOwnSession(env,me,sessionId) {
+  if (sessionId===me.session_id) throw new ExtendedError(400,'use sign out for the current device');
+  const r=await env.DB.prepare('UPDATE tokens SET revoked_at=? WHERE user_id=? AND session_id=? AND revoked_at IS NULL').bind(Date.now(),me.id,sessionId).run();
+  if (!(r.meta?.changes||0)) throw new ExtendedError(404,'session not found');
+  return out({ok:true});
+}
+async function revokeOtherSessions(env,me) {
+  const r=await env.DB.prepare('UPDATE tokens SET revoked_at=? WHERE user_id=? AND session_id<>? AND revoked_at IS NULL').bind(Date.now(),me.id,me.session_id).run();
+  return out({ok:true,revoked:r.meta?.changes||0});
+}
+async function superAdminOverview(env,me,request) {
+  await requireSuper(me); const now=Date.now(); const day=now-86400000;
+  const results=await Promise.all([
+    env.DB.prepare('SELECT COUNT(*) AS n FROM users').first(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE account_status='active'").first(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE account_status='suspended'").first(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM groups').first(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM messages').first(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM users WHERE created_at>=?').bind(day).first(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM reports WHERE status='open'").first(),
+    env.DB.prepare("SELECT COUNT(*) AS n FROM users WHERE role='admin'").first(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM tokens WHERE revoked_at IS NULL AND expires_at>?').bind(now).first(),
+    env.DB.prepare('SELECT COUNT(*) AS n FROM device_tokens').first(),
+    env.DB.prepare('SELECT COALESCE(SUM(attempt_count),0) AS n FROM login_attempts WHERE updated_at>=?').bind(day).first()
+  ]);
+  await audit(env,me,'view_super_admin_overview','system','overview',{},request);
+  return out({users:results[0]?.n||0,active_users:results[1]?.n||0,suspended_users:results[2]?.n||0,groups:results[3]?.n||0,messages:results[4]?.n||0,new_users_24h:results[5]?.n||0,open_reports:results[6]?.n||0,admins:results[7]?.n||0,active_sessions:results[8]?.n||0,registered_push_devices:results[9]?.n||0,login_attempts_24h:results[10]?.n||0,generated_at:now});
+}
+async function superAdminSessions(url,env,me,request) {
+  await requireSuper(me); const q=text(url.searchParams.get('q'),60); const now=Date.now();
+  const rows=q?await env.DB.prepare('SELECT t.session_id,t.user_id,u.username,t.device_name,t.platform,t.created_at,t.last_seen_at,t.expires_at FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.revoked_at IS NULL AND t.expires_at>? AND (u.username LIKE ? OR t.device_name LIKE ?) ORDER BY t.last_seen_at DESC LIMIT 200').bind(now,'%'+q+'%','%'+q+'%').all():await env.DB.prepare('SELECT t.session_id,t.user_id,u.username,t.device_name,t.platform,t.created_at,t.last_seen_at,t.expires_at FROM tokens t JOIN users u ON u.id=t.user_id WHERE t.revoked_at IS NULL AND t.expires_at>? ORDER BY t.last_seen_at DESC LIMIT 200').bind(now).all();
+  await audit(env,me,'list_all_active_sessions','sessions','all',{count:(rows.results||[]).length},request);
+  return out({sessions:rows.results||[]});
+}
+async function superAdminRevokeSession(env,me,sessionId,request) {
+  await requireSuper(me); const row=await env.DB.prepare('SELECT user_id FROM tokens WHERE session_id=? AND revoked_at IS NULL').bind(sessionId).first();
+  if (!row) throw new ExtendedError(404,'session not found');
+  await env.DB.prepare('UPDATE tokens SET revoked_at=? WHERE session_id=? AND revoked_at IS NULL').bind(Date.now(),sessionId).run();
+  await audit(env,me,'revoke_user_session','session',sessionId,{user_id:row.user_id},request); return out({ok:true});
+}
+async function superAdminInvalidateRecovery(env,me,userId,request) {
+  await requireSuper(me);
+  const result=await env.DB.prepare('DELETE FROM recovery_credentials WHERE user_id=?').bind(userId).run();
+  await audit(env,me,'invalidate_recovery_code','user',userId,{had_code:(result.meta?.changes||0)>0},request);
+  return out({ok:true,invalidated:(result.meta?.changes||0)>0});
+}
+
+async function superAdminUserSessions(env,me,userId,request) {
+  await requireSuper(me); const r=await env.DB.prepare('UPDATE tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(Date.now(),userId).run();
+  await audit(env,me,'revoke_all_user_sessions','user',userId,{revoked:r.meta?.changes||0},request); return out({ok:true,revoked:r.meta?.changes||0});
 }
 
 async function adminListAdmins(env, me, request) {
@@ -752,6 +952,65 @@ async function deleteStory(env, me, storyId) {
   const result = await env.DB.prepare('DELETE FROM stories WHERE id=? AND user_id=?').bind(storyId,me.id).run();
   if (!result.meta?.changes) throw new ExtendedError(404, 'story not found');
   return out({ok:true});
+}
+
+async function nearbyPresence(request,env,me) {
+  const b=await readBodyJson(request); const presenceId=text(b.presence_id,64); const radioId=text(b.radio_id,32);
+  if (!/^[0-9a-f]{32}$/i.test(presenceId) || !/^[0-9a-f]{16}$/i.test(radioId)) throw new ExtendedError(400,'invalid presence id');
+  const now=Date.now();
+  await env.DB.prepare('DELETE FROM nearby_presence WHERE expires_at<=?').bind(now).run();
+  await env.DB.prepare('INSERT INTO nearby_presence(presence_id,radio_id,user_id,created_at,expires_at) VALUES(?,?,?,?,?) ON CONFLICT(presence_id) DO UPDATE SET radio_id=excluded.radio_id,expires_at=excluded.expires_at').bind(presenceId,radioId,me.id,now,now+120000).run();
+  return out({ok:true,expires_at:now+120000});
+}
+async function nearbyResolve(url,env,me) {
+  const radioId=text(url.searchParams.get('radio_id'),32);
+  if (!/^[0-9a-f]{16}$/i.test(radioId)) throw new ExtendedError(400,'invalid radio id');
+  const row=await env.DB.prepare("SELECT p.presence_id,u.id AS user_id,u.username,u.display_name FROM nearby_presence p JOIN users u ON u.id=p.user_id WHERE p.radio_id=? AND p.expires_at>? AND u.id<>? AND u.account_status='active'").bind(radioId,Date.now(),me.id).first();
+  if (!row) throw new ExtendedError(404,'nearby user is no longer visible');
+  return out({user:{id:row.user_id,username:row.username,display_name:row.display_name}});
+}
+async function nearbyStop(env,me,presenceId) {
+  await env.DB.prepare('DELETE FROM nearby_presence WHERE presence_id=? AND user_id=?').bind(presenceId,me.id).run();
+  return out({ok:true});
+}
+async function validateLocationScope(env,me,scopeType,scopeId) {
+  if (scopeType==='direct') {
+    const row=await env.DB.prepare("SELECT id FROM conversations WHERE id=? AND status='active' AND (user_a=? OR user_b=?)").bind(scopeId,me.id,me.id).first();
+    if (!row) throw new ExtendedError(403,'not a conversation member');
+  } else if (scopeType==='group') {
+    await groupMember(env,scopeId,me.id);
+  } else throw new ExtendedError(400,'invalid location scope');
+}
+async function createLocationShare(request,env,me) {
+  const b=await readBodyJson(request); const scopeType=text(b.scope_type,10); const scopeId=text(b.scope_id,36);
+  const lat=Number(b.latitude); const lon=Number(b.longitude); const accuracy=Math.max(0,Math.min(10000,Number(b.accuracy_m)||0));
+  const duration=Math.max(1,Math.min(60,Number(b.duration_minutes)||15));
+  if (!scopeId || !Number.isFinite(lat) || lat < -90 || lat > 90 || !Number.isFinite(lon) || lon < -180 || lon > 180) throw new ExtendedError(400,'invalid coordinates');
+  await validateLocationScope(env,me,scopeType,scopeId);
+  const now=Date.now(); const shareId=id(); const expires=now+duration*60000;
+  await env.DB.prepare('UPDATE location_shares SET stopped_at=? WHERE owner_id=? AND scope_type=? AND scope_id=? AND stopped_at IS NULL').bind(now,me.id,scopeType,scopeId).run();
+  await env.DB.prepare('INSERT INTO location_shares(id,owner_id,scope_type,scope_id,latitude,longitude,accuracy_m,created_at,updated_at,expires_at,stopped_at) VALUES(?,?,?,?,?,?,?,?,?,?,NULL)').bind(shareId,me.id,scopeType,scopeId,lat,lon,accuracy,now,now,expires).run();
+  return out({id:shareId,expires_at:expires});
+}
+async function updateLocationShare(request,env,me,shareId) {
+  const b=await readBodyJson(request); const lat=Number(b.latitude); const lon=Number(b.longitude); const accuracy=Math.max(0,Math.min(10000,Number(b.accuracy_m)||0));
+  if (!Number.isFinite(lat)||lat < -90||lat>90||!Number.isFinite(lon)||lon < -180||lon>180) throw new ExtendedError(400,'invalid coordinates');
+  const now=Date.now(); const row=await env.DB.prepare('SELECT expires_at FROM location_shares WHERE id=? AND owner_id=? AND stopped_at IS NULL').bind(shareId,me.id).first();
+  if (!row || row.expires_at<=now) throw new ExtendedError(404,'location share expired');
+  await env.DB.prepare('UPDATE location_shares SET latitude=?,longitude=?,accuracy_m=?,updated_at=? WHERE id=? AND owner_id=? AND stopped_at IS NULL').bind(lat,lon,accuracy,now,shareId,me.id).run();
+  return out({ok:true,updated_at:now});
+}
+async function stopLocationShare(env,me,shareId) {
+  const r=await env.DB.prepare('UPDATE location_shares SET stopped_at=? WHERE id=? AND owner_id=? AND stopped_at IS NULL').bind(Date.now(),shareId,me.id).run();
+  if (!(r.meta?.changes||0)) throw new ExtendedError(404,'location share not found');
+  return out({ok:true});
+}
+async function listLocationShares(url,env,me) {
+  const scopeType=text(url.searchParams.get('scope_type'),10); const scopeId=text(url.searchParams.get('scope_id'),36);
+  await validateLocationScope(env,me,scopeType,scopeId); const now=Date.now();
+  await env.DB.prepare('DELETE FROM location_shares WHERE expires_at<? OR stopped_at IS NOT NULL').bind(now-86400000).run();
+  const rows=await env.DB.prepare("SELECT l.id,l.owner_id,u.username,u.display_name,l.latitude,l.longitude,l.accuracy_m,l.created_at,l.updated_at,l.expires_at FROM location_shares l JOIN users u ON u.id=l.owner_id WHERE l.scope_type=? AND l.scope_id=? AND l.stopped_at IS NULL AND l.expires_at>? ORDER BY l.created_at DESC LIMIT 20").bind(scopeType,scopeId,now).all();
+  return out({shares:rows.results||[]});
 }
 
 async function deviceRegister(request, env, me) {
@@ -1082,8 +1341,44 @@ async function parentLiveEnd(env, me, sessionId, request) {
 
 export async function extendedRoute(request, env, me) {
   const url=new URL(request.url); const path=url.pathname; const method=request.method;
+  let m;
   try {
-    if (method==='GET' && path==='/v1/me') return out({id:me.id,username:me.username,display_name:me.display_name,role:me.role||'user',capabilities:me.role==='admin'?await capabilities(env,me.id):[]});
+    if (method==='GET' && path==='/v1/me') {
+      const own=await env.DB.prepare('SELECT email,email_verified_at,phone_e164,phone_verified_at,birth_date FROM users WHERE id=?').bind(me.id).first();
+      return out({
+        id:me.id,username:me.username,display_name:me.display_name,role:me.role||'user',
+        capabilities:me.role==='admin'?await capabilities(env,me.id):[],
+        email:own?.email||null,email_verified:Boolean(own?.email_verified_at),
+        phone_e164:own?.phone_e164||null,phone_verified:Boolean(own?.phone_verified_at),
+        birth_date:own?.birth_date||null
+      });
+    }
+    if (method==='POST' && path==='/v1/auth/google') return await googleAuth(request,env);
+    if (method==='POST' && path==='/v1/email/verification/request') return await requestEmailVerification(request,env,me);
+    if (method==='POST' && path==='/v1/email/verification/confirm') return await confirmEmailVerification(request,env,me);
+    if (method==='PUT' && path==='/v1/me/profile') return await updateOwnAccountProfile(request,env,me);
+    if (method==='POST' && path==='/v1/recovery-code') return await createRecoveryCode(request,env,me);
+    if (method==='GET' && path==='/v1/sessions') return await listOwnSessions(env,me);
+    if (method==='POST' && path==='/v1/sessions/revoke-others') return await revokeOtherSessions(env,me);
+    m=/^\/v1\/sessions\/([0-9a-f-]{32,36})$/.exec(path);
+    if (m && method==='DELETE') return await revokeOwnSession(env,me,m[1]);
+    if (method==='POST' && path==='/v1/nearby/presence') return await nearbyPresence(request,env,me);
+    if (method==='GET' && path==='/v1/nearby/resolve') return await nearbyResolve(url,env,me);
+    m=/^\/v1\/nearby\/presence\/([0-9a-f]{32})$/.exec(path);
+    if (m && method==='DELETE') return await nearbyStop(env,me,m[1]);
+    if (method==='POST' && path==='/v1/location-shares') return await createLocationShare(request,env,me);
+    if (method==='GET' && path==='/v1/location-shares') return await listLocationShares(url,env,me);
+    m=/^\/v1\/location-shares\/([0-9a-f-]{36})$/.exec(path);
+    if (m && method==='PUT') return await updateLocationShare(request,env,me,m[1]);
+    if (m && method==='DELETE') return await stopLocationShare(env,me,m[1]);
+    if (method==='GET' && path==='/v1/admin/overview') return await superAdminOverview(env,me,request);
+    if (method==='GET' && path==='/v1/admin/sessions') return await superAdminSessions(url,env,me,request);
+    m=/^\/v1\/admin\/sessions\/([0-9a-f-]{32,36})$/.exec(path);
+    if (m && method==='DELETE') return await superAdminRevokeSession(env,me,m[1],request);
+    m=/^\/v1\/admin\/users\/([0-9a-f-]{36})\/recovery$/.exec(path);
+    if (m && method==='DELETE') return await superAdminInvalidateRecovery(env,me,m[1],request);
+    m=/^\/v1\/admin\/users\/([0-9a-f-]{36})\/sessions$/.exec(path);
+    if (m && method==='DELETE') return await superAdminUserSessions(env,me,m[1],request);
     if (method==='POST' && path==='/v1/admin/bootstrap') return await bootstrapSuper(request,env,me);
     if (path==='/v1/stories' && method==='GET') return await listStories(env,me);
     if (path==='/v1/stories' && method==='POST') return await createStory(request,env,me);

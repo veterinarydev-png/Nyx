@@ -28,6 +28,7 @@ android {
         buildConfigField("String", "FIREBASE_APP_ID", "\"${buildConfigSecret("NYX_FIREBASE_APP_ID")}\"")
         buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${buildConfigSecret("NYX_FIREBASE_PROJECT_ID")}\"")
         buildConfigField("String", "FIREBASE_SENDER_ID", "\"${buildConfigSecret("NYX_FIREBASE_SENDER_ID")}\"")
+        buildConfigField("String", "GOOGLE_SERVER_CLIENT_ID", "\"${buildConfigSecret("NYX_GOOGLE_SERVER_CLIENT_ID")}\"")
     }
 
     signingConfigs {
@@ -74,6 +75,11 @@ dependencies {
     implementation(libs.androidx.compose.material.icons.core)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.coroutines.play.services)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services.auth)
+    implementation(libs.googleid)
+    implementation(libs.play.services.location)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.messaging)
     implementation(libs.webrtc.android)

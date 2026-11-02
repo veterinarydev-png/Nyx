@@ -1,5 +1,5 @@
 // Nyx server: one Cloudflare Worker + D1 (SQLite). No dependencies.
-import { extendedRoute } from './extended.js';
+import { extendedRoute, googleAuth } from './extended.js';
 import { pushUsers } from './fcm.js';
 //
 // Flow: accounts (username + password) -> chat requests (must be accepted) -> messages.
@@ -113,28 +113,30 @@ async function authenticate(request, env) {
   const hash = await sha256Hex(match[1]);
   const now = Date.now();
   const user = await env.DB.prepare(
-    'SELECT u.id AS id, u.username AS username, u.display_name AS display_name, u.role AS role, t.token_hash AS token_hash ' +
-      'FROM tokens t JOIN users u ON u.id = t.user_id ' +
-      "WHERE t.token_hash = ? AND t.revoked_at IS NULL AND t.expires_at > ? AND u.account_status = 'active'",
-  )
-    .bind(hash, now)
-    .first();
+    'SELECT u.id AS id,u.username AS username,u.display_name AS display_name,u.role AS role,' +
+      't.token_hash AS token_hash,t.session_id AS session_id,t.last_seen_at AS last_seen_at ' +
+      'FROM tokens t JOIN users u ON u.id=t.user_id ' +
+      "WHERE t.token_hash=? AND t.revoked_at IS NULL AND t.expires_at>? AND u.account_status='active'",
+  ).bind(hash, now).first();
   if (!user) throw new HttpError(401, 'session expired or revoked');
+  if (!user.last_seen_at || user.last_seen_at < now - 60000) {
+    await env.DB.prepare('UPDATE tokens SET last_seen_at=? WHERE token_hash=? AND revoked_at IS NULL').bind(now, hash).run();
+  }
   return user;
 }
 
-async function issueToken(env, userId, now) {
+async function issueToken(env, userId, now, deviceInfo = {}) {
   const token = randomHex(32);
   const expiresAt = now + SESSION_TTL_MS;
-  // Opportunistic cleanup; there is no need to retain expired/revoked bearer tokens.
-  await env.DB.prepare('DELETE FROM tokens WHERE expires_at <= ? OR (revoked_at IS NOT NULL AND revoked_at <= ?)')
-    .bind(now, now - 7 * 24 * 60 * 60 * 1000)
-    .run();
+  const sessionId = crypto.randomUUID();
+  const deviceName = String(deviceInfo.device_name || 'Unknown device').trim().slice(0,80) || 'Unknown device';
+  const platform = String(deviceInfo.platform || 'unknown').trim().slice(0,20) || 'unknown';
+  await env.DB.prepare('DELETE FROM tokens WHERE expires_at<=? OR (revoked_at IS NOT NULL AND revoked_at<=?)')
+    .bind(now, now - 7 * 24 * 60 * 60 * 1000).run();
   await env.DB.prepare(
-    'INSERT INTO tokens (token_hash, user_id, created_at, expires_at, revoked_at) VALUES (?, ?, ?, ?, NULL)',
-  )
-    .bind(await sha256Hex(token), userId, now, expiresAt)
-    .run();
+    'INSERT INTO tokens(token_hash,user_id,created_at,expires_at,revoked_at,session_id,device_name,platform,last_seen_at) ' +
+      'VALUES(?,?,?,?,NULL,?,?,?,?)'
+  ).bind(await sha256Hex(token),userId,now,expiresAt,sessionId,deviceName,platform,now).run();
   return token;
 }
 
@@ -284,29 +286,29 @@ async function register(request, env) {
   const username = String(b.username || '').trim();
   const displayName = String(b.display_name || '').trim();
   const password = String(b.password || '');
+  const email = String(b.email || '').trim().toLowerCase();
+  const phone = String(b.phone_e164 || '').trim();
+  const birthDate = String(b.birth_date || '').trim();
   if (!USERNAME_RE.test(username)) throw new HttpError(400, 'invalid username');
   if (displayName.length < 1 || displayName.length > 50) throw new HttpError(400, 'invalid display name');
   if (password.length < 8 || password.length > 128) throw new HttpError(400, 'invalid password');
-
-  const taken = await env.DB.prepare('SELECT 1 AS x FROM users WHERE username = ?').bind(username).first();
+  const hasProfileFields = Boolean(email || phone || birthDate);
+  if (hasProfileFields && (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\+[1-9][0-9]{7,14}$/.test(phone) || !/^\d{4}-\d{2}-\d{2}$/.test(birthDate) || Number.isNaN(Date.parse(birthDate)))) {
+    throw new HttpError(400, 'valid email, international phone number and birth date are required');
+  }
+  if (birthDate && (Date.parse(birthDate) > Date.now() || Date.parse(birthDate) < Date.now() - 120 * 366 * 86400000)) throw new HttpError(400, 'invalid birth date');
+  const taken = await env.DB.prepare('SELECT 1 AS x FROM users WHERE username=? COLLATE NOCASE').bind(username).first();
   if (taken) throw new HttpError(409, 'username already taken');
-
   const id = crypto.randomUUID();
   const salt = randomHex(16);
   const hash = await hashPassword(password, salt);
   const now = Date.now();
   await env.DB.prepare(
-    'INSERT INTO users (id, username, display_name, pass_salt, pass_hash, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-  )
-    .bind(id, username, displayName, salt, hash, now)
-    .run();
-  const token = await issueToken(env, id, now);
-  return json(
-    { token: token, expires_at: now + SESSION_TTL_MS, user: { id: id, username: username, display_name: displayName } },
-    201,
-  );
+    'INSERT INTO users(id,username,display_name,pass_salt,pass_hash,created_at,email,phone_e164,birth_date) VALUES(?,?,?,?,?,?,?,?,?)'
+  ).bind(id,username,displayName,salt,hash,now,email || null,phone || null,birthDate || null).run();
+  const token = await issueToken(env,id,now,b);
+  return json({token:token,expires_at:now+SESSION_TTL_MS,user:{id:id,username:username,display_name:displayName,email:email || null,phone_e164:phone || null,birth_date:birthDate || null}},201);
 }
-
 async function login(request, env) {
   const b = await readJson(request);
   const username = String(b.username || '').trim();
@@ -336,7 +338,7 @@ async function login(request, env) {
   }
 
   await clearLoginFailures(env, keys);
-  const token = await issueToken(env, user.id, now);
+  const token = await issueToken(env, user.id, now, b);
   return json({
     token: token,
     expires_at: now + SESSION_TTL_MS,
@@ -344,6 +346,85 @@ async function login(request, env) {
   });
 }
 
+function base64UrlBytes(value) {
+  const normalized = value.replace(/-/g,'+').replace(/_/g,'/');
+  const padded = normalized + '='.repeat((4 - normalized.length % 4) % 4);
+  const raw = atob(padded); const out = new Uint8Array(raw.length);
+  for (let i=0;i<raw.length;i++) out[i]=raw.charCodeAt(i);
+  return out;
+}
+async function requestPasswordReset(request, env) {
+  const b = await readJson(request);
+  const email = String(b.email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400,'valid email required');
+  if (!env.EMAIL || !env.EMAIL_FROM) throw new HttpError(503,'email recovery is not configured');
+  const now = Date.now();
+  const rateKeys = await loginRateKeys(email, requestIp(request));
+  await assertLoginAllowed(env, rateKeys, now);
+  await incrementLoginCounter(env, rateKeys.accountIp, now, LOGIN_MAX_FAILURES);
+  await incrementLoginCounter(env, rateKeys.ip, now, LOGIN_IP_MAX_FAILURES);
+  const user = await env.DB.prepare("SELECT id,email FROM users WHERE email=? COLLATE NOCASE AND email_verified_at IS NOT NULL AND account_status='active'").bind(email).first();
+  if (user) {
+    const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6,'0');
+    const codeHash = await sha256Hex('nyx:password-reset:' + user.id + ':' + code);
+    const challengeId = crypto.randomUUID();
+    await env.DB.batch([
+      env.DB.prepare('DELETE FROM password_reset_codes WHERE user_id=?').bind(user.id),
+      env.DB.prepare('INSERT INTO password_reset_codes(id,user_id,code_hash,expires_at,attempts,created_at,used_at) VALUES(?,?,?,?,0,?,NULL)').bind(challengeId,user.id,codeHash,now+15*60*1000,now)
+    ]);
+    await env.EMAIL.send({to:email,from:{email:env.EMAIL_FROM,name:'Nyx'},subject:'رمز استعادة حساب Nyx',text:'رمز استعادة حسابك: '+code+'\nينتهي خلال 15 دقيقة. إذا لم تطلب ذلك فتجاهل الرسالة.',html:'<p>رمز استعادة حساب Nyx:</p><h2>'+code+'</h2><p>ينتهي خلال 15 دقيقة. إذا لم تطلب ذلك فتجاهل الرسالة.</p>'});
+  }
+  return json({ok:true,message:'إذا كان البريد موثقًا فسيصلك رمز استعادة صالح لمدة 15 دقيقة.'},202);
+}
+async function confirmPasswordReset(request, env) {
+  const b = await readJson(request);
+  const email = String(b.email || '').trim().toLowerCase();
+  const code = String(b.code || '').trim();
+  const password = String(b.new_password || '');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{6}$/.test(code) || password.length < 12 || password.length > 128) throw new HttpError(400,'invalid reset details');
+  const now = Date.now();
+  const user = await env.DB.prepare("SELECT id FROM users WHERE email=? COLLATE NOCASE AND email_verified_at IS NOT NULL AND account_status='active'").bind(email).first();
+  const challenge = user ? await env.DB.prepare('SELECT id,code_hash,attempts,expires_at FROM password_reset_codes WHERE user_id=? AND used_at IS NULL ORDER BY created_at DESC LIMIT 1').bind(user.id).first() : null;
+  const candidate = await sha256Hex('nyx:password-reset:' + (user ? user.id : 'unknown') + ':' + code);
+  if (!user || !challenge || challenge.expires_at <= now || challenge.attempts >= 5 || !safeEqual(candidate,challenge.code_hash)) {
+    if (challenge) await env.DB.prepare('UPDATE password_reset_codes SET attempts=attempts+1 WHERE id=?').bind(challenge.id).run();
+    throw new HttpError(400,'reset code is invalid or expired');
+  }
+  const salt = randomHex(16); const passHash = await hashPassword(password,salt);
+  await env.DB.batch([
+    env.DB.prepare('UPDATE users SET pass_salt=?,pass_hash=? WHERE id=?').bind(salt,passHash,user.id),
+    env.DB.prepare('UPDATE password_reset_codes SET used_at=? WHERE id=?').bind(now,challenge.id),
+    env.DB.prepare('UPDATE tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(now,user.id),
+    env.DB.prepare('DELETE FROM recovery_credentials WHERE user_id=?').bind(user.id)
+  ]);
+  return json({ok:true,sessions_revoked:true});
+}
+async function recoverAccount(request, env) {
+  const b=await readJson(request);
+  const username=String(b.username||'').trim();
+  const code=String(b.recovery_code||'').trim().replace(/[- ]/g,'').toLowerCase();
+  const password=String(b.new_password||'');
+  const now=Date.now();
+  const keys=await loginRateKeys(username,requestIp(request));
+  await assertLoginAllowed(env,keys,now);
+  const inputValid=USERNAME_RE.test(username) && /^[0-9a-f]{32}$/.test(code) && password.length>=12 && password.length<=128;
+  const user=USERNAME_RE.test(username)?await env.DB.prepare("SELECT id FROM users WHERE username=? COLLATE NOCASE AND account_status='active'").bind(username).first():null;
+  const credential=user && inputValid?await env.DB.prepare('SELECT code_hash FROM recovery_credentials WHERE user_id=?').bind(user.id).first():null;
+  const candidate=await sha256Hex(inputValid?code:'invalid-recovery-code');
+  if (!user || !credential || !safeEqual(candidate,credential.code_hash) || !inputValid) {
+    await recordLoginFailure(env,keys,now);
+    throw new HttpError(401,'recovery details are invalid');
+  }
+  const salt=randomHex(16);
+  const passHash=await hashPassword(password,salt);
+  await env.DB.batch([
+    env.DB.prepare('UPDATE users SET pass_salt=?,pass_hash=? WHERE id=?').bind(salt,passHash,user.id),
+    env.DB.prepare('UPDATE tokens SET revoked_at=? WHERE user_id=? AND revoked_at IS NULL').bind(now,user.id),
+    env.DB.prepare('DELETE FROM recovery_credentials WHERE user_id=?').bind(user.id)
+  ]);
+  await clearLoginFailures(env,keys);
+  return json({ok:true,sessions_revoked:true});
+}
 async function lookupUser(url, env) {
   const username = String(url.searchParams.get('username') || '').trim();
   if (!USERNAME_RE.test(username)) throw new HttpError(400, 'invalid username');
@@ -572,6 +653,10 @@ async function route(request, env) {
 
   if (method === 'POST' && path === '/v1/register') return register(request, env);
   if (method === 'POST' && path === '/v1/login') return login(request, env);
+  if (method === 'POST' && path === '/v1/auth/google') return googleAuth(request, env);
+  if (method === 'POST' && path === '/v1/recover') return recoverAccount(request, env);
+  if (method === 'POST' && path === '/v1/password/reset-request') return requestPasswordReset(request, env);
+  if (method === 'POST' && path === '/v1/password/reset') return confirmPasswordReset(request, env);
 
   // Everything below needs a valid token.
   const me = await authenticate(request, env);
@@ -620,6 +705,11 @@ export default {
       return await route(request, env);
     } catch (err) {
       if (err instanceof HttpError) return json({ error: err.message }, err.status, err.headers);
+      // Extended authentication helpers (e.g. Google ID-token verification) use the same
+      // status/message contract but live in extended.js to keep the public route small.
+      if (err && Number.isInteger(err.status) && err.status >= 400 && err.status <= 599) {
+        return json({ error: String(err.message || 'request failed') }, err.status);
+      }
       const text = String((err && err.message) || err);
       if (text.indexOf('UNIQUE') !== -1) return json({ error: 'conflict' }, 409);
       console.error(text);
