@@ -287,6 +287,7 @@ fun ChatListScreen(
         OptionsDialog(
             title = stringResource(R.string.mute),
             options = listOf(
+                R.string.mute_1h to HOUR_MS,
                 R.string.mute_8h to 8L * HOUR_MS,
                 R.string.mute_24h to 24L * HOUR_MS,
                 R.string.mute_week to 7L * 24L * HOUR_MS,
