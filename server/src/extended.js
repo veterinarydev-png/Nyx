@@ -798,7 +798,7 @@ async function touchParentLiveParticipant(env, session, userId, now = Date.now()
 }
 
 const TURN_USAGE_REFRESH_MS = 2 * 60 * 1000;
-const TURN_DEFAULT_STOP_BYTES = 850_000_000_000; // 850 GB, below Cloudflare's 1,000 GB free allowance.
+const TURN_DEFAULT_STOP_BYTES = 850_000_000_000; // 850 GB hard ceiling; leave 150 GB buffer below the shared 1,000 GB Realtime free tier.
 
 function turnMonthKey(now = new Date()) {
   return now.toISOString().slice(0, 7).replace('-', '');
@@ -808,11 +808,15 @@ async function parentTurnUsage(env, me, request = null) {
   const accountId = String(env.NYX_CLOUDFLARE_ACCOUNT_ID || '');
   const keyId = String(env.PARENTAL_TURN_KEY_ID || '');
   const analyticsToken = String(env.PARENTAL_TURN_ANALYTICS_TOKEN || '');
-  const stopBytes = Number(env.PARENTAL_TURN_USAGE_STOP_BYTES || TURN_DEFAULT_STOP_BYTES);
+  const configuredStopBytes = env.PARENTAL_TURN_USAGE_STOP_BYTES == null
+    ? TURN_DEFAULT_STOP_BYTES
+    : Number(env.PARENTAL_TURN_USAGE_STOP_BYTES);
   if (!/^[a-f0-9]{32}$/i.test(accountId) || !/^[a-f0-9]{32}$/i.test(keyId) ||
-      analyticsToken.length < 20 || !Number.isFinite(stopBytes) || stopBytes < 1) {
+      analyticsToken.length < 20 || !Number.isFinite(configuredStopBytes) || configuredStopBytes < 1) {
     throw new ExtendedError(503, 'TURN credentials and monthly usage guard are not configured');
   }
+  // A deployment variable may lower the stop point, but must never raise it above the free-tier safety ceiling.
+  const stopBytes = Math.min(configuredStopBytes, TURN_DEFAULT_STOP_BYTES);
 
   const now = Date.now();
   const month = turnMonthKey(new Date(now));
@@ -829,9 +833,12 @@ async function parentTurnUsage(env, me, request = null) {
 
   const dateFrom = new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1)).toISOString().slice(0, 10);
   const dateTo = new Date(now).toISOString().slice(0, 10);
+  // All Nyx devices share one Cloudflare customIdentifier so the query returns one
+  // accurately sampled monthly total for the product, not one arbitrary user's usage.
   const gql = 'query NyxTurnMonthlyUsage { viewer { accounts(filter: { accountTag: "' + accountId + '" }) {' +
-    ' callsTurnUsageAdaptiveGroups(limit: 1, filter: { date_geq: "' + dateFrom + '", date_leq: "' + dateTo + '" }) {' +
-    ' sum { egressBytes } } } } }';
+    ' callsTurnUsageAdaptiveGroups(limit: 1, orderBy: [customIdentifier_ASC], ' +
+    ' filter: { date_geq: "' + dateFrom + '", date_leq: "' + dateTo + '", customIdentifier: "nyx" }) {' +
+    ' dimensions { customIdentifier } sum { egressBytes } } } } }';
   let response;
   try {
     response = await fetch('https://api.cloudflare.com/client/v4/graphql', {
@@ -886,7 +893,8 @@ async function parentLiveIceConfig(env, me, request = null) {
       {
         method: 'POST',
         headers: { 'Authorization': 'Bearer ' + turnToken, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ttl: 86400, customIdentifier: 'nyx:' + me.id }),
+        // Use one product-level identifier so Cloudflare can aggregate all Nyx devices into a single usage group.
+        body: JSON.stringify({ ttl: 86400, customIdentifier: 'nyx' }),
       },
     );
   } catch (_) {
