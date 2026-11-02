@@ -12,7 +12,7 @@ migrations_dir = "migrations"
 # R2 binding is added by deploy-server.yml only after the account has R2 enabled.
 # Without it, the Worker still runs; media endpoints return HTTP 503 until R2 is enabled.
 
-# Parental supervision remains OFF until the legal team approves the disclosure and policy.
+# Parental supervision is legally approved. Live audio/video stays off until secure TURN credentials are configured.
 [vars]
-PARENTAL_FEATURE_ENABLED = "false"
+PARENTAL_FEATURE_ENABLED = "true"
 PARENTAL_LIVE_MEDIA_ENABLED = "false"
