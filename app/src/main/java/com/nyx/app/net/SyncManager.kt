@@ -24,6 +24,19 @@ class SyncManager(
     private val current = MutableStateFlow(SyncStatus.IDLE)
     val status: StateFlow<SyncStatus> = current
 
+    /**
+     * Serialize login/logout/session replacement with in-flight sync work. Without this lock,
+     * an old account's outbox could race with a newly installed bearer token.
+     */
+    suspend fun <T> withSessionChange(block: suspend () -> T): T {
+        mutex.lock()
+        return try {
+            block()
+        } finally {
+            mutex.unlock()
+        }
+    }
+
     suspend fun syncOnce() {
         if (!prefs.loggedIn) return
         if (!mutex.tryLock()) return
