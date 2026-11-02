@@ -53,7 +53,7 @@ fun SettingsScreen(container: AppContainer, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val syncStatus by container.sync.status.collectAsState()
-    var urlInput by remember { mutableStateOf(prefs.serverUrl) }
+    var urlInput by remember { mutableStateOf(prefs.serverUrl.ifBlank { BuildConfig.DEFAULT_SERVER_URL }) }
     var authMode by remember { mutableStateOf<String?>(null) }
 
     var editProfile by remember { mutableStateOf(false) }
