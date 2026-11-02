@@ -907,7 +907,7 @@ async function parentLiveIceConfig(env, me, request = null) {
     throw new ExtendedError(503, 'Cloudflare TURN returned an invalid ICE configuration');
   }
   await audit(env, me, 'obtain_parental_live_turn_credential', 'parental_live', me.id, {
-    key_id: keyId, expires_in_seconds: 86400, month_egress_bytes: usage.egress_bytes,
+    key_id: keyId, expires_in_seconds: 900, custom_identifier: 'nyx', month_egress_bytes: usage.egress_bytes,
     safety_stop_bytes: usage.stop_bytes,
   }, request);
   return out({
