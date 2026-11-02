@@ -71,7 +71,6 @@ class Prefs(context: Context) {
     // ---- appearance: 0 = system, 1 = light, 2 = dark ----
     private var _themeMode by mutableStateOf(sp.getInt("theme_mode", 0))
     val themeMode: Int get() = _themeMode
-        private set
 
     fun setThemeMode(mode: Int) {
         _themeMode = mode
@@ -131,19 +130,14 @@ class Prefs(context: Context) {
     // ---- privacy toggles ----
     private var _showLastSeen by mutableStateOf(sp.getBoolean("show_last_seen", true))
     val showLastSeen: Boolean get() = _showLastSeen
-        private set
     private var _showOnline by mutableStateOf(sp.getBoolean("show_online", true))
     val showOnline: Boolean get() = _showOnline
-        private set
     private var _readReceipts by mutableStateOf(sp.getBoolean("read_receipts", true))
     val readReceipts: Boolean get() = _readReceipts
-        private set
     private var _ghostMode by mutableStateOf(sp.getBoolean("ghost_mode", false))
     val ghostMode: Boolean get() = _ghostMode
-        private set
     private var _hideNotificationContent by mutableStateOf(sp.getBoolean("hide_notif_content", false))
     val hideNotificationContent: Boolean get() = _hideNotificationContent
-        private set
 
     fun setShowLastSeen(v: Boolean) {
         _showLastSeen = v
