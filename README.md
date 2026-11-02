@@ -92,7 +92,7 @@ The Worker is deployed at `https://nyx-server.nyxapp.workers.dev` and is bound t
 
 ## Parental live camera/microphone (disabled pending legal approval)
 
-See [`docs/08-parental-live-media.md` و`docs/09-product-positioning.md`](docs/08-parental-live-media.md). The live flow requires the child to accept on their own device, grant Android camera/microphone permissions, and explicitly start the foreground session. Both `PARENTAL_FEATURE_ENABLED` and `PARENTAL_LIVE_MEDIA_ENABLED` remain `false` by default. A configured TURN relay is required; there is no remote or hidden sensor activation.
+See [`docs/08-parental-live-media.md` و`docs/09-product-positioning.md`](docs/08-parental-live-media.md). Family linking is enabled on the current Worker, but live camera/microphone remains disabled (`PARENTAL_LIVE_MEDIA_ENABLED=false`) until Cloudflare TURN keys and monthly usage analytics are configured and verified. The live flow still requires acceptance on the child's own device, Android runtime permissions, and explicit foreground start; there is no remote or hidden sensor activation. TURN usage stops at the 850 GB safety threshold, with 15-minute credentials renewed every 5 minutes during an active session.
 
 
 ## تحديث جلسة الإشراف المباشر
