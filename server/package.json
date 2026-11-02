@@ -4,6 +4,7 @@
   "private": true,
   "description": "Nyx backend: Cloudflare Worker + D1",
   "scripts": {
-    "check": "node --check src/index.js && node --check src/extended.js && node --check src/fcm.js"
-  }
+    "check": "node --check src/index.js && node --check src/extended.js && node --check src/fcm.js && node --input-type=module -e \"import('./src/index.js').then(m => { if (typeof m.default?.fetch !== 'function') process.exit(1); }).catch(e => { console.error(e); process.exit(1); })\""
+  },
+  "type": "module"
 }
