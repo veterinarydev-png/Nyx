@@ -282,11 +282,12 @@ fun ChatScreen(
 
     if (stickerPickerOpen) {
         StickerPickerDialog(
+            prefs = container.prefs,
             onDismiss = { stickerPickerOpen = false },
             onSelected = { sticker ->
                 stickerPickerOpen = false
                 scope.launch {
-                    chats.send(conversationId, StickerCatalog.encode(sticker), null)
+                    chats.send(conversationId, StickerCatalog.payload(sticker), null)
                     container.sync.syncOnce()
                 }
             },
