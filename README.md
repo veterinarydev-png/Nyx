@@ -2,7 +2,7 @@
 
 منصة Android مزدوجة تجمع بين **Nyx Messenger** و**Nyx Parental Control / Family** في تطبيق واحد، لخدمة مستخدمي المراسلة والأسر/الأوصياء. (`com.nyx.app`). الـ zip ده فيه: الملفات المرجعية + تطبيق شغال **على الجهاز بدون سيرفر** + خط البناء على GitHub Actions.
 
-> قرار 2026-11-02: من غير Supabase. السيرفر الحالي Cloudflare Worker + D1 في مجلد `server/`، والتطبيق بيشتغل محليًا أو متصل بالسيرفر. الميزات الجماعية والوسائط والإشعارات والإدارة تحتاج نشر السيرفر وإعداد R2/Firebase كما هو موضح في المستندات. تفاصيل ما اتبنى وما لم يُبنَ: `docs/04-feature-coverage.md`، وقرارات الأمن والإدارة والإشراف الأبوي: `docs/05-security-and-admin-decisions.md`.
+> الحالة الحالية 2026-11-02: من غير Supabase. Worker الخاص بـ Nyx منشور ومربوط بقاعدة D1 مستقلة، وتم تطبيق 9 migrations. الميزات الأساسية للشات والمجموعات وStories والبلاغات والإدارة موجودة في الكود. R2 وFirebase/FCM ما زالا يحتاجان إعدادًا خارجيًا قبل تفعيل المرفقات وPush الحقيقي. الإشراف الأسري الأساسي متاح، لكن بث الكاميرا/المايك يظل مقفولًا حتى إعداد TURN ومراقبة الاستهلاك واختبارات الموافقة. تفاصيل التغطية: `docs/04-feature-coverage.md`، وقرارات الأمان: `docs/05-security-and-admin-decisions.md`.
 > تحديث النشر 2026-11-02: تم نشر Worker باسم `nyx-server` وربطه بقاعدة D1 المستقلة `nyx-db` (Region EEUR)، وتم تطبيق 9 migrations والتحقق من سجلّها. عنوان الخدمة وبيانات البنية التحتية إعداد داخلي للتطبيق، ولا تظهر للمستخدم العادي. R2 وFirebase/FCM ما زالا معطلين لحين تهيئة الخدمات. مشروعات Supabase الأخرى ليست جزءًا من Nyx.
 
 ## اللي في الـ zip
@@ -87,7 +87,7 @@ Nyx منتج بمسارين مستقلين داخل تطبيق واحد: مرا�
 - Implemented large features and required external setup: `docs/06-major-features-implementation.md`
 - Local verification, deployment setup and acceptance tests: `docs/07-qa-and-handoff.md`
 
-The Worker is deployed at `https://nyx-server.nyxapp.workers.dev` and is bound to the Nyx D1 database. All eight D1 migrations are applied. R2 media storage and Firebase/FCM remain intentionally deferred. Parental supervision remains disabled on the Worker until legal approval. Device-to-device acceptance testing is still required.
+The Worker is deployed at `https://nyx-server.nyxapp.workers.dev` and is bound to the dedicated Nyx D1 database. All nine D1 migrations are applied. R2 media storage and Firebase/FCM remain unconfigured, so attachment uploads and real push delivery are not active. Basic Family linking is enabled; live camera/microphone remains disabled until TURN credentials, the free-tier usage guard and device-consent tests are complete. Device-to-device acceptance testing is still required.
 
 
 ## Parental live camera/microphone (disabled pending legal approval)
