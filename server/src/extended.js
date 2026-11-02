@@ -830,7 +830,7 @@ async function parentTurnUsage(env, me, request = null) {
   const dateFrom = new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1)).toISOString().slice(0, 10);
   const dateTo = new Date(now).toISOString().slice(0, 10);
   const gql = 'query NyxTurnMonthlyUsage { viewer { accounts(filter: { accountTag: "' + accountId + '" }) {' +
-    ' callsTurnUsageAdaptiveGroups(limit: 1, filter: { date_geq: "' + dateFrom + '", date_leq: "' + dateTo + '", keyId: "' + keyId + '" }) {' +
+    ' callsTurnUsageAdaptiveGroups(limit: 1, filter: { date_geq: "' + dateFrom + '", date_leq: "' + dateTo + '" }) {' +
     ' sum { egressBytes } } } } }';
   let response;
   try {
