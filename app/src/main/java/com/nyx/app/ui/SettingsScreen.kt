@@ -113,6 +113,15 @@ fun SettingsScreen(
             }
             HorizontalDivider()
 
+            // ---- notifications ----
+            SectionTitle(R.string.notifications)
+            Text(
+                text = "لتحديد محادثة أو مجموعة كـ VIP أو كتم إشعاراتها، اضغط عليها ضغطة مطوّلة أو افتح قائمة ⋮. الأولوية والكتم يخصّان حسابك على هذا الجهاز فقط.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            HorizontalDivider()
+
             // ---- security ----
             SectionTitle(R.string.security)
             Text(
