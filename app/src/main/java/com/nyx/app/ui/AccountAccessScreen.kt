@@ -190,6 +190,7 @@ fun AccountAccessScreen(
                                         } catch (e: Exception) {
                                             if (!container.prefs.loggedIn || !container.prefs.accountUsername.equals(username, ignoreCase = true)) throw e
                                         }
+                                        runCatching { container.online.requestEmailVerification() }
                                         container.prefs.createProfile(displayName.trim(), username.trim(), container.prefs.bio)
                                         onComplete()
                                     } catch (e: Exception) {
