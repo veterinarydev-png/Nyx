@@ -831,13 +831,13 @@ async function parentTurnUsage(env, me, request = null) {
     return { stopped: false, month, egress_bytes: Number(cache.egress_bytes || 0), stop_bytes: stopBytes };
   }
 
-  const dateFrom = new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1)).toISOString().slice(0, 10);
-  const dateTo = new Date(now).toISOString().slice(0, 10);
+  const dateFrom = new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1)).toISOString();
+  const dateTo = new Date(now).toISOString();
   // All Nyx devices share one Cloudflare customIdentifier so the query returns one
   // accurately sampled monthly total for the product, not one arbitrary user's usage.
   const gql = 'query NyxTurnMonthlyUsage { viewer { accounts(filter: { accountTag: "' + accountId + '" }) {' +
     ' callsTurnUsageAdaptiveGroups(limit: 1, orderBy: [customIdentifier_ASC], ' +
-    ' filter: { date_geq: "' + dateFrom + '", date_leq: "' + dateTo + '", customIdentifier: "nyx" }) {' +
+    ' filter: { datetimeMinute_gt: "' + dateFrom + '", datetimeMinute_lt: "' + dateTo + '", customIdentifier: "nyx" }) {' +
     ' dimensions { customIdentifier } sum { egressBytes } } } } }';
   let response;
   try {
