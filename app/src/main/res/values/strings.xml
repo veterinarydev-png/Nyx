@@ -30,7 +30,7 @@
     <string name="archived_count">Archived chats (%1$d)</string>
     <string name="no_chats">No chats here yet</string>
     <string name="new_chat">New chat</string>
-    <string name="new_chat_needs_server">سجّل الدخول إلى Nyx لبدء محادثة مع الآخرين. تقدر تستخدم الرسائل المحفوظة على هذا الجهاز.</string>
+    <string name="new_chat_needs_server">سجّل الدخول إلى حسابك لبدء محادثة مع الآخرين. تقدر تستخدم الرسائل المحفوظة على هذا الجهاز.</string>
     <string name="add_demo_chat">Add demo conversation (debug)</string>
     <string name="pin_chat">Pin</string>
     <string name="unpin">Unpin</string>
@@ -70,7 +70,7 @@
     <string name="theme_light">Light</string>
     <string name="theme_dark">Dark</string>
     <string name="privacy">Privacy</string>
-    <string name="privacy_note">These choices are saved now and start to apply once a server is connected.</string>
+    <string name="privacy_note">تُحفظ اختياراتك على هذا الجهاز وتُطبّق على حسابك عند توفر اتصال.</string>
     <string name="show_last_seen">Show last seen</string>
     <string name="show_online">Show online status</string>
     <string name="read_receipts">Read receipts</string>
@@ -91,8 +91,8 @@
     <string name="wipe_now">Wipe now</string>
     <string name="about">About</string>
     <string name="version_label">Version %1$s</string>
-    <string name="no_connection">No connection to the server</string>
-    <string name="server_reply_invalid">Unexpected reply from the server</string>
+    <string name="no_connection">لا يوجد اتصال حاليًا. ستتم إعادة المحاولة تلقائيًا.</string>
+    <string name="server_reply_invalid">تعذّر إكمال الطلب. حاول مرة أخرى.</string>
     <string name="new_chat_online">Enter the exact username. The other person must accept your request before you can chat.</string>
     <string name="send_request">Send request</string>
     <string name="waiting_acceptance">Waiting for acceptance</string>
@@ -113,13 +113,13 @@
     <string name="create_account">Create account</string>
     <string name="log_in">Log in</string>
     <string name="disconnect">Disconnect</string>
-    <string name="connected_as">Connected as @%1$s</string>
+    <string name="connected_as">حسابك @%1$s</string>
     <string name="password">Password</string>
     <string name="confirm_password">Confirm password</string>
     <string name="password_invalid">Use 8 to 128 characters and make sure both entries match</string>
     <string name="sync_now">Sync now</string>
-    <string name="sync_ok">Synced</string>
-    <string name="sync_offline">Offline: will retry automatically</string>
-    <string name="sync_error">Server problem: will retry</string>
-    <string name="sync_idle">Waiting to sync</string>
+    <string name="sync_ok">تمت المزامنة</string>
+    <string name="sync_offline">غير متصل حاليًا؛ ستتم إعادة المحاولة تلقائيًا</string>
+    <string name="sync_error">تعذّر إكمال المزامنة مؤقتًا؛ ستتم المحاولة مجددًا</string>
+    <string name="sync_idle">جاهز للمزامنة</string>
 </resources>
