@@ -30,7 +30,7 @@
     <string name="archived_count">المحادثات المؤرشفة (%1$d)</string>
     <string name="no_chats">لا توجد محادثات هنا بعد</string>
     <string name="new_chat">محادثة جديدة</string>
-    <string name="new_chat_needs_server">للتحدث مع الآخرين اتصل بسيرفر أولًا: الإعدادات &gt; السيرفر. يمكنك الآن استخدام الرسائل المحفوظة.</string>
+    <string name="new_chat_needs_server">سجّل الدخول إلى حسابك لبدء محادثة مع الآخرين. تقدر تستخدم الرسائل المحفوظة على هذا الجهاز.</string>
     <string name="add_demo_chat">إضافة محادثة تجريبية (للتطوير)</string>
     <string name="pin_chat">تثبيت</string>
     <string name="unpin">إلغاء التثبيت</string>
@@ -93,7 +93,7 @@
     <string name="about">حول التطبيق</string>
     <string name="version_label">الإصدار %1$s</string>
     <string name="no_connection">لا يوجد اتصال بالسيرفر</string>
-    <string name="server_reply_invalid">رد غير متوقع من السيرفر</string>
+    <string name="server_reply_invalid">تعذّر إكمال الطلب. حاول مرة أخرى.</string>
     <string name="new_chat_online">اكتب اسم المستخدم بالظبط. يجب أن يقبل الطرف الآخر طلبك قبل بدء المحادثة.</string>
     <string name="send_request">إرسال الطلب</string>
     <string name="waiting_acceptance">في انتظار القبول</string>
@@ -108,10 +108,10 @@
     <string name="screen_protection">حماية الشاشة</string>
     <string name="screen_protection_always_on">مفعّلة دائمًا</string>
     <string name="screen_protection_desc">Nyx يحمي محتواه من لقطات الشاشة وتسجيل/مشاركة الشاشة على الأجهزة المدعومة، ويظهر كبطاقة سوداء في التطبيقات الأخيرة. عند تقسيم الشاشة يظل جزء Nyx محميًا حتى لو كان التطبيق الآخر يسمح بالتصوير.</string>
-    <string name="server">السيرفر</string>
-    <string name="server_desc">اتصل بسيرفر Nyx للتحدث مع الآخرين. حسابك يستخدم اسم المستخدم الخاص بملفك الشخصي.</string>
-    <string name="server_url">عنوان السيرفر (https://...)</string>
-    <string name="server_url_invalid">اكتب عنوانًا صحيحًا يبدأ بـ https://</string>
+    <string name="server">الاتصال</string>
+    <string name="server_desc">سجّل الدخول بحسابك للتواصل مع الآخرين باستخدام اسم المستخدم الخاص بملفك الشخصي.</string>
+    <string name="server_url">إعداد الاتصال</string>
+    <string name="server_url_invalid">تعذّر التحقق من إعداد الاتصال. حاول مرة أخرى.</string>
     <string name="create_account">إنشاء حساب</string>
     <string name="log_in">تسجيل الدخول</string>
     <string name="disconnect">قطع الاتصال</string>
