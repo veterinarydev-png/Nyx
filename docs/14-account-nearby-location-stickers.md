@@ -10,7 +10,7 @@ Updated: 2026-11-02
 - Google Sign-In uses Android Credential Manager to obtain a Google ID token. The Worker verifies its RS256 signature, key ID, issuer, audience, expiry, and verified-email claim before looking up or creating the Nyx account.
 - Device management lists active sessions with a random session ID, device label, platform, sign-in time, last activity and expiry. An account owner may end one other session or all other sessions. The session ID is not the bearer token.
 - Super Admin has a separate server-authorized panel for platform metrics, searching active sessions, revoking a selected session, revoking every session for an account, and invalidating that account's recovery key. Sensitive operations are audit logged and checked with `requireSuper` in the Worker.
-- Stickers: four local packs (emotions, animals, reactions and everyday), each with 12 catalog entries. The selected sticker is synchronized as a small typed message marker, then rendered as a sticker in direct and group chats.
+- Stickers: four classic local emoji packs plus 87 OpenMoji 17.0 graphic stickers in five categories. Search, favorites, and recently used stickers are supported. Sticker messages still synchronize as small typed IDs and render in direct/group chats. See `docs/15-openmoji-sticker-library.md` for attribution, caching and provider choices.
 - Nearby: the device explicitly opts in to BLE scanning and advertising. Bluetooth carries only a random 64-bit rotating radio ID under a Nyx-specific 128-bit service UUID, not the username or GPS position. A separate random 128-bit presence ID remains server-side. The short-lived presence row is refreshed every 30 seconds and expires after two minutes without refresh. The ID is resolved through an authenticated Worker request. Discovery stops when the Nearby screen closes or the app is backgrounded.
 - Location: a user may send a one-time location point or share live location to the open direct chat/group. Live updates refresh while the app remains in the foreground, have a 15-minute duration in this UI, and stop on screen exit or when the app is backgrounded. The Worker verifies conversation/group membership before returning or changing shares.
 
@@ -41,7 +41,7 @@ The phone number is validated and stored in E.164 format. SMS/voice OTP verifica
 - The Google and email features require external service configuration and physical-device tests.
 - Nearby BLE behavior must be tested across multiple Android manufacturers and Bluetooth chipsets.
 - Location map opening uses the installed maps app/browser. There is no embedded map renderer or live-route trail yet.
-- Sticker artwork is Unicode emoji in this first catalog; uploaded/custom image sticker packs are not included.
+- GIF search and user-uploaded/custom image sticker packs are not included yet; the bundled-style image catalog uses 87 OpenMoji assets, lazily cached from the pinned source.
 - The phone field has syntax validation only; no carrier/OTP proof of ownership.
 - Pixel-perfect Compose parity with every Figma frame remains unverified in this change: Figma's Starter-plan MCP call allowance was exhausted before the detailed device, account, and screen design contexts/screenshots could be retrieved. The app uses the existing Nyx visual system and the Figma screen inventory as a structural reference; do not mark pixel-perfect parity as passed until those screens can be re-opened and visually compared.
 

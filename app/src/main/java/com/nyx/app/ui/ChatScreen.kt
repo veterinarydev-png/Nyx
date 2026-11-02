@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -504,7 +505,11 @@ private fun MessageBubble(message: Message, onClick: () -> Unit, onLongPress: ()
                         runCatching { org.json.JSONObject(message.body.removePrefix("NYX_LOCATION:")) }.getOrNull()
                     } else null
                     if (sticker != null) {
-                        Text(sticker.emoji, style = MaterialTheme.typography.displayLarge)
+                        if (sticker.openMojiCode != null) {
+                            OpenMojiStickerImage(sticker, Modifier.size(104.dp), large = true)
+                        } else {
+                            Text(sticker.emoji, style = MaterialTheme.typography.displayLarge)
+                        }
                         Text(sticker.label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     } else if (location != null) {
                         val lat = location.optDouble("lat", Double.NaN)

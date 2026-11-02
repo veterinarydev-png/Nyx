@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -478,7 +479,11 @@ fun FeatureCenterScreen(
                                         }
                                         val sticker = StickerCatalog.decode(msg.optString("body"))
                                         if (sticker != null) {
-                                            Text(sticker.emoji, style = MaterialTheme.typography.displayLarge)
+                                            if (sticker.openMojiCode != null) {
+                                                OpenMojiStickerImage(sticker, Modifier.size(104.dp), large = true)
+                                            } else {
+                                                Text(sticker.emoji, style = MaterialTheme.typography.displayLarge)
+                                            }
                                             Text(sticker.label, style = MaterialTheme.typography.labelSmall)
                                         } else if (msg.optString("body").startsWith("NYX_LOCATION:")) {
                                             val location = runCatching { JSONObject(msg.optString("body").removePrefix("NYX_LOCATION:")) }.getOrNull()
