@@ -75,12 +75,13 @@ fun ChatScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val tick by chats.changes.collectAsState()
+    val activeChatScope = container.prefs.localChatScope
 
-    val conv by produceState<Conversation?>(null, conversationId, tick) {
+    val conv by produceState<Conversation?>(null, conversationId, tick, activeChatScope) {
         chats.purgeExpired()
         value = chats.conversation(conversationId)
     }
-    val messages by produceState(emptyList<Message>(), conversationId, tick) {
+    val messages by produceState(emptyList<Message>(), conversationId, tick, activeChatScope) {
         value = chats.messages(conversationId)
     }
 
