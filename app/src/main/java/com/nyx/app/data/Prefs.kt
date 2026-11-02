@@ -186,6 +186,29 @@ class Prefs(context: Context) {
         sp.edit().putLong(scopeKey(scopeType, scopeId, "muted_until"), until).apply()
     }
 
+    // Sticker preferences are scoped to the signed-in account and remain available offline.
+    private fun stickerPreferenceKey(name: String) = scopeKey("account", "sticker_catalog", name)
+
+    fun stickerFavorites(): Set<String> =
+        sp.getStringSet(stickerPreferenceKey("favorites"), emptySet())?.toSet().orEmpty()
+
+    fun setStickerFavorite(id: String, enabled: Boolean) {
+        if (id.isBlank() || id.length > 48) return
+        val updated = stickerFavorites().toMutableSet()
+        if (enabled) updated.add(id) else updated.remove(id)
+        sp.edit().putStringSet(stickerPreferenceKey("favorites"), updated).apply()
+    }
+
+    fun recentStickers(): List<String> =
+        sp.getString(stickerPreferenceKey("recent"), "").orEmpty()
+            .split('|').filter { it.isNotBlank() }.distinct().take(40)
+
+    fun addRecentSticker(id: String) {
+        if (id.isBlank() || id.length > 48 || id.contains('|')) return
+        val updated = (listOf(id) + recentStickers().filterNot { it == id }).take(40)
+        sp.edit().putString(stickerPreferenceKey("recent"), updated.joinToString("|")).apply()
+    }
+
     // ---- app lock ----
     var lockEnabled by mutableStateOf(sp.contains("pin_hash"))
         private set
