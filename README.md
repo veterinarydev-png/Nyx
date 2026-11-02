@@ -102,3 +102,12 @@ See [`docs/08-parental-live-media.md` و`docs/09-product-positioning.md`](docs/0
 ## Firebase / FCM setup
 
 لإعداد الإشعارات خطوة بخطوة من الهاتف، افتح `docs/12-firebase-setup-ar.md`. لا يلزم رفع `google-services.json` للمستودع في تصميم Nyx الحالي؛ استخرج منه أربعة معرفات غير سرية نسبيًا وضعها في GitHub Actions Secrets، وضع مفتاح حساب الخدمة منفصلًا كسرّ للخادم فقط.
+
+
+## Sticker & Emoji picker
+
+- The built-in picker is offline-first and contains more than 180 sticker-style emoji entries plus a separate Unicode emoji grid.
+- Categories include reactions, animals, pets, love, food, celebrations, nature, travel, sports, technology, study/work, games and symbols.
+- Search works over Arabic labels, category names, English keywords and IDs. Favorites and recent selections are saved locally per Nyx account.
+- The original sticker message IDs remain supported so previously sent stickers continue to render.
+- Stipop remains an optional future provider: its Android SDK currently requires a Stipop dashboard app, a downloaded `Stipop.json`, and its own Activity/Fragment picker integration. It is not enabled by default or bundled into this offline build; this avoids a mandatory third-party key and an incompatible UI dependency. See the official [Android integration guide](https://docs.stipop.io/en/sdk/android/get-started/before-you-begin).
