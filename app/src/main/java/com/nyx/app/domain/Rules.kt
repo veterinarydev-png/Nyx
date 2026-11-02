@@ -37,7 +37,7 @@ object Rules {
             "\u0000" + username.trim().lowercase(Locale.ROOT)
         val digest = MessageDigest.getInstance("SHA-256")
             .digest(identity.toByteArray(Charsets.UTF_8))
-        val hex = digest.joinToString("") { byte -> "%02x".format(byte) }
+        val hex = digest.joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
         return "account_$hex"
     }
 
