@@ -29,7 +29,7 @@ class OnlineService(
             .put("device_name", deviceLabel())
             .put("platform", "android")
         val r = api.call("POST", "/v1/register", body, baseUrl = base)
-        prefs.saveSession(base, r.getString("token"), username)
+        sync.withSessionChange { prefs.saveSession(base, r.getString("token"), username) }
         sync.syncOnce()
     }
     suspend fun login(url: String, username: String, password: String) {
@@ -49,7 +49,7 @@ class OnlineService(
         val result = api.call("POST", "/v1/auth/google", body, baseUrl = base)
         val account = result.optJSONObject("user")
         val accountName = account?.optString("username").orEmpty().ifBlank { username }
-        prefs.saveSession(base, result.getString("token"), accountName)
+        sync.withSessionChange { prefs.saveSession(base, result.getString("token"), accountName) }
         sync.syncOnce()
     }
 
@@ -92,23 +92,27 @@ class OnlineService(
 
     /** Revoke this server token first; always clear it locally even when the device is offline. */
     suspend fun logout(pushToken: String? = null) {
-        try {
-            if (prefs.authToken != null) api.call("POST", "/v1/logout", JSONObject().put("device_token", pushToken ?: ""))
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (_: Exception) {
-            // Local sign-out must still work offline. The server token will expire automatically.
-        } finally {
-            prefs.clearSession()
+        sync.withSessionChange {
+            try {
+                if (prefs.authToken != null) api.call("POST", "/v1/logout", JSONObject().put("device_token", pushToken ?: ""))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Local sign-out must still work offline. The server token will expire automatically.
+            } finally {
+                prefs.clearSession()
+            }
         }
     }
 
     /** Revoke every active session for this account, including sessions on other devices. */
     suspend fun logoutAllDevices() {
-        try {
-            if (prefs.authToken != null) api.call("POST", "/v1/logout-all", JSONObject())
-        } finally {
-            prefs.clearSession()
+        sync.withSessionChange {
+            try {
+                if (prefs.authToken != null) api.call("POST", "/v1/logout-all", JSONObject())
+            } finally {
+                prefs.clearSession()
+            }
         }
     }
 
