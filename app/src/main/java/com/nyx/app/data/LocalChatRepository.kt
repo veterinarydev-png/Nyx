@@ -120,7 +120,7 @@ class LocalChatRepository(
         withContext(Dispatchers.IO) {
             val cv = ContentValues().apply { put("unread", 0) }
             val rows = helper.writableDatabase.update(
-                "conversations", cv, "id=? AND unread>0", arrayOf(conversationId),
+                "conversations", cv, "id=? AND owner_scope=? AND unread>0", arrayOf(conversationId, currentScope()),
             )
             if (rows > 0) bump()
         }
@@ -133,7 +133,7 @@ class LocalChatRepository(
             val text = body.trim()
             if (text.isEmpty() || text.length > Rules.MAX_MESSAGE_CHARS) return@withContext false
             val db = helper.writableDatabase
-            val conv = findConversation(db, conversationId) ?: return@withContext false
+            val conv = findConversation(db, conversationId, currentScope()) ?: return@withContext false
             if (!conv.canSend) return@withContext false
             val now = System.currentTimeMillis()
             val expires = if (conv.ttlSeconds > 0) now + conv.ttlSeconds * 1000L else 0L
@@ -201,7 +201,13 @@ class LocalChatRepository(
         withContext(Dispatchers.IO) {
             val cv = ContentValues()
             if (emoji == null) cv.putNull("reaction") else cv.put("reaction", emoji)
-            helper.writableDatabase.update("messages", cv, "id=?", arrayOf(messageId))
+            val db = helper.writableDatabase
+            if (findMessage(db, messageId) == null) return@withContext
+            db.update(
+                "messages", cv,
+                "id=? AND conversation_id IN (SELECT id FROM conversations WHERE owner_scope=?)",
+                arrayOf(messageId, currentScope()),
+            )
             bump()
         }
     }
@@ -209,7 +215,13 @@ class LocalChatRepository(
     override suspend fun setStarred(messageId: String, starred: Boolean) {
         withContext(Dispatchers.IO) {
             val cv = ContentValues().apply { put("starred", if (starred) 1 else 0) }
-            helper.writableDatabase.update("messages", cv, "id=?", arrayOf(messageId))
+            val db = helper.writableDatabase
+            if (findMessage(db, messageId) == null) return@withContext
+            db.update(
+                "messages", cv,
+                "id=? AND conversation_id IN (SELECT id FROM conversations WHERE owner_scope=?)",
+                arrayOf(messageId, currentScope()),
+            )
             bump()
         }
     }
@@ -282,7 +294,11 @@ class LocalChatRepository(
                 put("remote_id", remoteId)
                 put("state", Message.STATE_SYNCED)
             }
-            helper.writableDatabase.update("messages", cv, "id=?", arrayOf(localId))
+            helper.writableDatabase.update(
+                "messages", cv,
+                "id=? AND conversation_id IN (SELECT id FROM conversations WHERE owner_scope=?)",
+                arrayOf(localId, currentScope()),
+            )
             bump()
         }
     }
@@ -290,7 +306,11 @@ class LocalChatRepository(
     override suspend fun markFailed(localId: String) {
         withContext(Dispatchers.IO) {
             val cv = ContentValues().apply { put("state", Message.STATE_FAILED) }
-            helper.writableDatabase.update("messages", cv, "id=?", arrayOf(localId))
+            helper.writableDatabase.update(
+                "messages", cv,
+                "id=? AND conversation_id IN (SELECT id FROM conversations WHERE owner_scope=?)",
+                arrayOf(localId, currentScope()),
+            )
             bump()
         }
     }
@@ -298,7 +318,11 @@ class LocalChatRepository(
     override suspend fun clearOp(localId: String) {
         withContext(Dispatchers.IO) {
             val cv = ContentValues().apply { putNull("pending_op") }
-            helper.writableDatabase.update("messages", cv, "id=?", arrayOf(localId))
+            helper.writableDatabase.update(
+                "messages", cv,
+                "id=? AND conversation_id IN (SELECT id FROM conversations WHERE owner_scope=?)",
+                arrayOf(localId, currentScope()),
+            )
         }
     }
 
