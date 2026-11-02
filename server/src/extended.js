@@ -93,7 +93,7 @@ async function verifyGoogleIdToken(token, env) {
   }
   return claims;
 }
-async function googleAuth(request, env) {
+export async function googleAuth(request, env) {
   const b = await readBodyJson(request);
   const claims = await verifyGoogleIdToken(b.id_token,env);
   const email = String(claims.email).toLowerCase();
