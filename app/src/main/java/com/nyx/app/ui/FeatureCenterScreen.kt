@@ -350,7 +350,7 @@ fun FeatureCenterScreen(container: AppContainer, onBack: () -> Unit, initialGrou
             }
             if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.error)
             if (!container.prefs.loggedIn) {
-                Text("سجّل الدخول إلى سيرفر Nyx لتستخدم المجموعات والبلاغات والإدارة.")
+                Text("سجّل الدخول إلى حساب Nyx لتستخدم المجموعات والبلاغات والإدارة.")
             } else when (tab) {
                 "groups" -> {
                     if (selectedGroup.isBlank()) {
