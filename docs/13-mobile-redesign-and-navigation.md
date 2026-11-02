@@ -1,7 +1,8 @@
 # Nyx — Mobile product redesign and navigation
 
 **Date:** 2 November 2026  
-**Branch:** redesign/nyx-mobile-ux  
+**Status:** merged into main  
+**Merge commit:** 27360f920bd9b92b2c91784b28f03e1c4b042315  
 **Pull request:** https://github.com/veterinarydev-png/Nyx/pull/1
 
 ## Editable design files
@@ -84,7 +85,7 @@ VIP priority is a notification preference, not a promise that Android or an OEM 
 
 ## Implementation notes
 
-This pull request updates the Android navigation, app color schemes, Stories presentation, group menu access from the group details screen, and user-facing error copy. It also adds the 24-hour mute duration for direct chats and groups in Arabic and English.
+The merged Android implementation updates navigation, the Nyx light/dark palettes, Stories presentation, group menu access from group details, user-safe error copy, notification-preview privacy, a Settings guide for VIP/mute, and matching Arabic/English mute durations (1 hour, 8 hours, 24 hours, 1 week and forever).
 
 Implemented behavior already present and retained:
 - Group-row long press and group-list ⋮ open the same contextual action dialog.
@@ -93,6 +94,14 @@ Implemented behavior already present and retained:
 - Mute supports finite durations, forever and unmute.
 - Group report uses the group ID internally; message report uses the group and message IDs internally.
 - The FCM client uses a higher-priority notification channel for VIP chats/groups and suppresses muted scopes. Push payloads are expected to contain routing metadata, not private message bodies.
+
+## Design concepts not yet implemented in the APK
+
+The Figma pages are a complete product design blueprint, not a claim that every illustrated control is already wired in Android. In particular:
+- Quiet-hours scheduling and the visual notification preference sub-options are design concepts; only per-chat/group VIP, mute durations, and hide-notification-content are implemented.
+- A full end-user device/session management screen and account recovery/2FA flows are not yet implemented.
+- Advanced read receipts/typing states, sticker packs, offline Nearby, payments/currency/referrals and E2EE remain future work as listed in docs/04-feature-coverage.md.
+- The Story flow currently supports text Stories; image/video Stories and detailed viewer/reaction analytics are not active.
 
 ## Remaining service gates
 
