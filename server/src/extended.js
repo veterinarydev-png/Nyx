@@ -797,31 +797,125 @@ async function touchParentLiveParticipant(env, session, userId, now = Date.now()
     .bind(now, session.id).run();
 }
 
-async function parentLiveIceConfig(env, me) {
-  requireParentLiveEnabled(env);
-  const host = text(env.PARENTAL_TURN_HOST, 255);
-  const secret = String(env.PARENTAL_TURN_SHARED_SECRET || '');
-  if (!/^[A-Za-z0-9.-]+$/.test(host) || !secret || secret.length < 32) {
-    throw new ExtendedError(503, 'secure TURN relay is not configured for live supervision');
+const TURN_USAGE_REFRESH_MS = 2 * 60 * 1000;
+const TURN_DEFAULT_STOP_BYTES = 850_000_000_000; // 850 GB, below Cloudflare's 1,000 GB free allowance.
+
+function turnMonthKey(now = new Date()) {
+  return now.toISOString().slice(0, 7).replace('-', '');
+}
+
+async function parentTurnUsage(env, me, request = null) {
+  const accountId = String(env.NYX_CLOUDFLARE_ACCOUNT_ID || '');
+  const keyId = String(env.PARENTAL_TURN_KEY_ID || '');
+  const analyticsToken = String(env.PARENTAL_TURN_ANALYTICS_TOKEN || '');
+  const stopBytes = Number(env.PARENTAL_TURN_USAGE_STOP_BYTES || TURN_DEFAULT_STOP_BYTES);
+  if (!/^[a-f0-9]{32}$/i.test(accountId) || !/^[a-f0-9]{32}$/i.test(keyId) ||
+      analyticsToken.length < 20 || !Number.isFinite(stopBytes) || stopBytes < 1) {
+    throw new ExtendedError(503, 'TURN credentials and monthly usage guard are not configured');
   }
-  // coturn REST API credentials: short-lived HMAC-SHA1 username/password, valid for 12 minutes.
-  const expires = Math.floor(Date.now() / 1000) + 12 * 60;
-  const username = `${expires}:${me.id}`;
-  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-1' }, false, ['sign']);
-  const signature = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(username)));
-  let binary = '';
-  for (const byte of signature) binary += String.fromCharCode(byte);
-  const credential = btoa(binary);
-  await audit(env, me, 'obtain_parental_live_turn_credential', 'parental_live', me.id, { expires_at: expires });
+
+  const now = Date.now();
+  const month = turnMonthKey(new Date(now));
+  const cacheKey = 'parental_turn_usage_' + month;
+  const cached = await env.DB.prepare('SELECT value,updated_at FROM system_flags WHERE key=?').bind(cacheKey).first();
+  let cache = cached?.value ? safeJson(cached.value, null) : null;
+
+  if (cache?.stopped === true) {
+    return { stopped: true, month, egress_bytes: Number(cache.egress_bytes || 0), stop_bytes: stopBytes };
+  }
+  if (cache?.checked_at && now - Number(cache.checked_at) < TURN_USAGE_REFRESH_MS) {
+    return { stopped: false, month, egress_bytes: Number(cache.egress_bytes || 0), stop_bytes: stopBytes };
+  }
+
+  const dateFrom = new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), 1)).toISOString().slice(0, 10);
+  const dateTo = new Date(now).toISOString().slice(0, 10);
+  const gql = 'query NyxTurnMonthlyUsage { viewer { accounts(filter: { accountTag: "' + accountId + '" }) {' +
+    ' callsTurnUsageAdaptiveGroups(limit: 1, filter: { date_geq: "' + dateFrom + '", date_leq: "' + dateTo + '", keyId: "' + keyId + '" }) {' +
+    ' sum { egressBytes } } } } }';
+  let response;
+  try {
+    response = await fetch('https://api.cloudflare.com/client/v4/graphql', {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + analyticsToken, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: gql }),
+    });
+  } catch (_) {
+    throw new ExtendedError(503, 'TURN usage monitor is unavailable; new live sessions are blocked');
+  }
+  if (!response.ok) throw new ExtendedError(503, 'TURN usage monitor could not verify current usage; new live sessions are blocked');
+  const payload = await response.json().catch(() => null);
+  if (!payload || (Array.isArray(payload.errors) && payload.errors.length)) {
+    throw new ExtendedError(503, 'TURN usage monitor could not verify current usage; new live sessions are blocked');
+  }
+  const groups = payload?.data?.viewer?.accounts?.[0]?.callsTurnUsageAdaptiveGroups;
+  if (!Array.isArray(groups)) throw new ExtendedError(503, 'TURN analytics returned an unexpected result; new live sessions are blocked');
+  const egressBytes = Number(groups[0]?.sum?.egressBytes || 0);
+  if (!Number.isFinite(egressBytes) || egressBytes < 0) {
+    throw new ExtendedError(503, 'TURN analytics returned invalid usage; new live sessions are blocked');
+  }
+  const stopped = egressBytes >= stopBytes;
+  cache = { month, egress_bytes: egressBytes, stop_bytes: stopBytes, checked_at: now, stopped };
+  await env.DB.prepare(
+    'INSERT INTO system_flags(key,value,updated_at) VALUES(?,?,?) ' +
+    'ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at'
+  ).bind(cacheKey, JSON.stringify(cache), String(now)).run();
+
+  if (stopped && me) {
+    await audit(env, me, 'parental_turn_monthly_safety_stop', 'turn_usage', month, {
+      egress_bytes: egressBytes, stop_bytes: stopBytes,
+    }, request);
+  }
+  return { stopped, month, egress_bytes: egressBytes, stop_bytes: stopBytes };
+}
+
+async function parentLiveIceConfig(env, me, request = null) {
+  requireParentLiveEnabled(env);
+  const keyId = String(env.PARENTAL_TURN_KEY_ID || '');
+  const turnToken = String(env.PARENTAL_TURN_API_TOKEN || '');
+  if (!/^[a-f0-9]{32}$/i.test(keyId) || turnToken.length < 32) {
+    throw new ExtendedError(503, 'secure Cloudflare TURN key is not configured');
+  }
+  const usage = await parentTurnUsage(env, me, request);
+  if (usage.stopped) {
+    throw new ExtendedError(503, 'Nyx has paused new live sessions before reaching the monthly free TURN allowance; it will check again next month');
+  }
+  let response;
+  try {
+    response = await fetch(
+      'https://rtc.live.cloudflare.com/v1/turn/keys/' + keyId + '/credentials/generate-ice-servers',
+      {
+        method: 'POST',
+        headers: { 'Authorization': 'Bearer ' + turnToken, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ttl: 86400, customIdentifier: 'nyx:' + me.id }),
+      },
+    );
+  } catch (_) {
+    throw new ExtendedError(503, 'Cloudflare TURN could not issue secure connection credentials');
+  }
+  if (!response.ok) throw new ExtendedError(503, 'Cloudflare TURN could not issue secure connection credentials');
+  const payload = await response.json().catch(() => null);
+  const iceServers = payload?.result?.iceServers || payload?.iceServers;
+  if (!Array.isArray(iceServers) || !iceServers.some(server => server?.urls)) {
+    throw new ExtendedError(503, 'Cloudflare TURN returned an invalid ICE configuration');
+  }
+  await audit(env, me, 'obtain_parental_live_turn_credential', 'parental_live', me.id, {
+    key_id: keyId, expires_in_seconds: 86400, month_egress_bytes: usage.egress_bytes,
+    safety_stop_bytes: usage.stop_bytes,
+  }, request);
   return out({
     ice_transport_policy: 'relay',
-    ice_servers: [{ urls: [`turn:${host}:3478?transport=udp`, `turns:${host}:5349?transport=tcp`], username, credential }],
-    credential_expires_at: expires * 1000,
+    ice_servers: iceServers,
+    credential_expires_at: Date.now() + 86400 * 1000,
+    usage_guard: { month: usage.month, egress_bytes: usage.egress_bytes, stop_bytes: usage.stop_bytes },
   });
 }
 
 async function parentLiveCreate(request, env, me, linkId, childId) {
   requireParentLiveEnabled(env);
+  const usage = await parentTurnUsage(env, me, request);
+  if (usage.stopped) {
+    throw new ExtendedError(503, 'Nyx has paused new live sessions before reaching the monthly free TURN allowance; it will check again next month');
+  }
   const link = await env.DB.prepare(
     "SELECT id FROM parent_links WHERE id=? AND guardian_id=? AND child_id=? AND status='active' AND guardian_verified_at IS NOT NULL"
   ).bind(linkId, me.id, childId).first();
@@ -1018,7 +1112,7 @@ export async function extendedRoute(request, env, me) {
     if (m && method==='GET') return await parentChildMessages(env,me,m[2],m[3],request);
     m=/^\/v1\/parent-links\/([0-9a-f-]{36})\/children\/([0-9a-f-]{36})\/live-sessions$/.exec(path);
     if (m && method==='POST') return await parentLiveCreate(request,env,me,m[1],m[2]);
-    if (method==='GET' && path==='/v1/parent-live/ice-config') return await parentLiveIceConfig(env,me);
+    if (method==='GET' && path==='/v1/parent-live/ice-config') return await parentLiveIceConfig(env,me,request);
     if (method==='GET' && path==='/v1/parent-live/requests') return await parentLiveRequests(env,me);
     if (method==='GET' && path==='/v1/parent-live/sessions') return await parentLiveSessions(env,me);
     m=/^\/v1\/parent-live\/([0-9a-f-]{36})\/(respond|start|signals|end)$/.exec(path);
