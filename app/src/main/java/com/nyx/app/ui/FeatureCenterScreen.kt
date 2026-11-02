@@ -960,6 +960,7 @@ fun FeatureCenterScreen(
                     val options = listOf(
                         "ساعة واحدة" to 3_600_000L,
                         "8 ساعات" to 8L * 3_600_000L,
+                        "24 ساعة" to 24L * 3_600_000L,
                         "أسبوع" to 7L * 24L * 3_600_000L,
                         "دائمًا" to Long.MAX_VALUE,
                         "إلغاء الكتم" to 0L,
