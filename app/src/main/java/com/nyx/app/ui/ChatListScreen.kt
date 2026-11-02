@@ -349,7 +349,7 @@ fun ChatListScreen(
                         storyBody = ""
                         showCreateStory = false
                         loadStories()
-                    } catch (e: Exception) { Toast.makeText(context, e.message ?: "تعذر نشر القصة", Toast.LENGTH_LONG).show() }
+                    } catch (e: Exception) { Toast.makeText(context, userFacingError(e), Toast.LENGTH_LONG).show() }
                 } }, enabled = storyBody.isNotBlank()) { Text("نشر") }
             },
             dismissButton = { TextButton(onClick = { showCreateStory = false }) { Text("إلغاء") } },
@@ -368,7 +368,7 @@ fun ChatListScreen(
                             container.api.call("DELETE", "/v1/stories/${story.optString("id")}")
                             readingStory = null
                             loadStories()
-                        } catch (e: Exception) { Toast.makeText(context, e.message ?: "تعذر حذف القصة", Toast.LENGTH_LONG).show() }
+                        } catch (e: Exception) { Toast.makeText(context, userFacingError(e), Toast.LENGTH_LONG).show() }
                     } }) { Text("حذف القصة") }
                 }
             },
