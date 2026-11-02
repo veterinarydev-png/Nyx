@@ -38,6 +38,7 @@
     <string name="unarchive">Unarchive</string>
     <string name="mute">Mute notifications</string>
     <string name="unmute">Unmute</string>
+    <string name="mute_1h">1 hour</string>
     <string name="mute_8h">8 hours</string>
     <string name="mute_24h">24 hours</string>
     <string name="mute_week">1 week</string>
