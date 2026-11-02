@@ -111,3 +111,10 @@ See [`docs/08-parental-live-media.md` و`docs/09-product-positioning.md`](docs/0
 - Search works over Arabic labels, category names, English keywords and IDs. Favorites and recent selections are saved locally per Nyx account.
 - The original sticker message IDs remain supported so previously sent stickers continue to render.
 - Stipop remains an optional future provider: its Android SDK currently requires a Stipop dashboard app, a downloaded `Stipop.json`, and its own Activity/Fragment picker integration. It is not enabled by default or bundled into this offline build; this avoids a mandatory third-party key and an incompatible UI dependency. See the official [Android integration guide](https://docs.stipop.io/en/sdk/android/get-started/before-you-begin).
+
+
+## OpenMoji sticker library
+
+Nyx includes 87 illustrated OpenMoji 17.0 stickers across five categories, alongside the existing local sticker packs and the separate Unicode emoji picker. Images are fetched lazily from the pinned official OpenMoji 17.0.0 asset path, cached on-device and replaced by their Unicode fallback when offline or unavailable. Chat messages synchronize only the compact catalog ID, never image bytes. The picker displays attribution and the CC BY-SA 4.0 license; see `docs/15-openmoji-sticker-library.md`.
+
+Image requests contact GitHub's raw content host, which can see the device IP and request metadata for requested image files. Nyx does not send message text, account identity, recipient, or location with these requests.
