@@ -219,10 +219,10 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Row {
-                    Button(onClick = { authMode = "register" }) {
+                    Button(onClick = { onNavigateMain("account/register") }) {
                         Text(stringResource(R.string.create_account))
                     }
-                    TextButton(onClick = { authMode = "login" }) {
+                    TextButton(onClick = { onNavigateMain("account/login") }) {
                         Text(stringResource(R.string.log_in))
                     }
                 }

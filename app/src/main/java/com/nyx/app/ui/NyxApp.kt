@@ -24,11 +24,19 @@ import kotlinx.coroutines.flow.collectLatest
 fun NyxApp(container: AppContainer) {
     val prefs = container.prefs
     val unlocked by container.session.unlocked.collectAsState()
+    var accountPage by rememberSaveable { mutableStateOf<String?>(null) }
 
     when {
         !prefs.termsAccepted -> TermsScreen(onAccept = { prefs.acceptTerms(Rules.TERMS_VERSION) })
+        accountPage != null -> AccountAccessScreen(
+            container = container,
+            initialPage = accountPage ?: "login",
+            onBack = { accountPage = null },
+            onComplete = { accountPage = null },
+        )
         !prefs.hasProfile -> OnboardingScreen(
             onDone = { name, username, bio -> prefs.createProfile(name, username, bio) },
+            onOpenAccount = { accountPage = it },
         )
         prefs.lockEnabled && !unlocked -> LockScreen(
             prefs = prefs,
@@ -94,6 +102,7 @@ private fun MainFlow(container: AppContainer) {
                     "groups" -> "features/groups"
                     "nearby" -> stack + "|nearby"
                     "security" -> stack + "|security"
+                    destination.startsWith("account/") -> stack + "|" + destination
                     else -> "settings"
                 }
             },
@@ -105,6 +114,12 @@ private fun MainFlow(container: AppContainer) {
         current == "security" -> SecurityCenterScreen(
             container = container,
             onBack = { stack = screens.dropLast(1).joinToString("|") },
+        )
+        current.startsWith("account/") -> AccountAccessScreen(
+            container = container,
+            initialPage = current.removePrefix("account/"),
+            onBack = { stack = screens.dropLast(1).joinToString("|") },
+            onComplete = { stack = "home" },
         )
         current == "settings" -> SettingsScreen(
             container = container,

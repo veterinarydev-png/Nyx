@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -28,7 +29,10 @@ import com.nyx.app.domain.Rules
  * and the legal decision on minors, so they are intentionally not collected yet.
  */
 @Composable
-fun OnboardingScreen(onDone: (name: String, username: String, bio: String) -> Unit) {
+fun OnboardingScreen(
+    onDone: (name: String, username: String, bio: String) -> Unit,
+    onOpenAccount: (String) -> Unit = {},
+) {
     var name by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
     var bio by rememberSaveable { mutableStateOf("") }
@@ -89,6 +93,18 @@ fun OnboardingScreen(onDone: (name: String, username: String, bio: String) -> Un
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.create_profile))
+            }
+            TextButton(
+                onClick = { onOpenAccount("login") },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("عندي حساب بالفعل — تسجيل الدخول")
+            }
+            TextButton(
+                onClick = { onOpenAccount("register") },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("إنشاء حساب Nyx جديد")
             }
         }
     }
