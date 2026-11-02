@@ -59,7 +59,7 @@ private fun MainFlow(container: AppContainer) {
         container.consumeNotificationRoute()
     }
 
-    LaunchedEffect(Unit) { container.chats.ensureSavedMessages() }
+    LaunchedEffect(container.prefs.localChatScope) { container.chats.ensureSavedMessages() }
 
     // While the app is on screen: sync with the server every few seconds (does nothing if not connected).
     LaunchedEffect(Unit) {
