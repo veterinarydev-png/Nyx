@@ -985,7 +985,7 @@ export async function extendedRoute(request, env, me) {
     if (method==='POST' && path==='/v1/admin/bootstrap') return await bootstrapSuper(request,env,me);
     if (path==='/v1/stories' && method==='GET') return await listStories(env,me);
     if (path==='/v1/stories' && method==='POST') return await createStory(request,env,me);
-    m=/^\\/v1\\/stories\\/([0-9a-f-]{36})$/.exec(path);
+    m=/^\/v1\/stories\/([0-9a-f-]{36})$/.exec(path);
     if (m && method==='DELETE') return await deleteStory(env,me,m[1]);
     if (path==='/v1/groups' && method==='GET') return await groupList(env,me);
     if (path==='/v1/groups' && method==='POST') return await groupCreate(request,env,me);
