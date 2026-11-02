@@ -37,7 +37,7 @@ class OnlineService(
         val body = JSONObject().put("username", username).put("password", password)
             .put("device_name", deviceLabel()).put("platform", "android")
         val r = api.call("POST", "/v1/login", body, baseUrl = base)
-        prefs.saveSession(base, r.getString("token"), username)
+        sync.withSessionChange { prefs.saveSession(base, r.getString("token"), username) }
         sync.syncOnce()
     }
 
