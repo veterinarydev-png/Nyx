@@ -149,7 +149,7 @@ async function clearFailedAttempts(db: SupabaseClient, keys: string[]) {
 }
 async function findProfileByUsername(db: SupabaseClient, username: string) {
   const { data, error } = await db.from("profiles")
-    .select("id,username,display_name,email,phone_e164,birth_date,role,account_status")
+    .select("id,username,display_name,email,phone_e164,birth_date,email_verified_at,phone_verified_at,role,account_status")
     .ilike("username", username).maybeSingle();
   if (error) throw new HttpError(503, "account lookup failed");
   return data;
@@ -191,7 +191,7 @@ async function storeSession(
     platform: platform || "android",
     created_at: now,
     last_seen_at: now,
-    expires_at: new Date(Math.min(Date.parse(expiry), Date.now() + SESSION_TTL_MS)).toISOString(),
+    expires_at: new Date(Date.now() + SESSION_TTL_MS).toISOString(),
     revoked_at: null,
     ip_hash: await digest(requestIp(req)),
     user_agent_hash: await digest(req.headers.get("user-agent") || ""),
@@ -497,7 +497,7 @@ async function emailVerificationConfirm(body: Record<string, unknown>, actor: Aw
   const code = requiredText(body.code, "code", 6, 12);
   const email = actor.profile.email || actor.user.email;
   if (!email) throw new HttpError(400, "email is not configured on this account");
-  const { error, data } = await publicClient().auth.verifyOtp({ email, token: code, type: "email" });
+  const { error, data } = await publicClient().auth.verifyOtp({ email, token: code, type: "signup" });
   if (error || !data.user) throw new HttpError(400, "email verification code is invalid or expired");
   await securityEvent(db, req, actor.profile.id, "email_changed", "success", "email");
   return json({ ok: true, email_verified: true });
@@ -540,7 +540,7 @@ async function main(req: Request): Promise<Response> {
     const actor = await getActor(req, db);
     if (req.method === "GET" && url.pathname === "/v1/me") {
       await recordSessionActivity(db, req, actor);
-      return json({ ...safeUser(actor.profile), capabilities: [], email_verified: Boolean(actor.profile.email), phone_verified: false });
+      return json({ ...safeUser(actor.profile), capabilities: [], email_verified: Boolean(actor.profile.email_verified_at), phone_verified: Boolean(actor.profile.phone_verified_at) });
     }
     if (req.method === "PUT" && url.pathname === "/v1/me/profile") return await updateOwnProfile(req, await readJson(req), db, actor);
     if (req.method === "POST" && url.pathname === "/v1/email/verification/request") return await emailVerificationRequest(await readJson(req), actor, db, req);
