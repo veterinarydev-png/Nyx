@@ -166,7 +166,7 @@ async function getActor(req: Request, db: SupabaseClient) {
   const sessionId = typeof claims.session_id === "string" ? claims.session_id : "";
   if (!sessionId) throw new HttpError(401, "session id is missing");
   const { data: profile, error: profileError } = await db.from("profiles")
-    .select("id,username,display_name,email,phone_e164,birth_date,role,account_status")
+    .select("id,username,display_name,email,phone_e164,birth_date,email_verified_at,phone_verified_at,role,account_status")
     .eq("id", data.user.id).maybeSingle();
   if (profileError || !profile) throw new HttpError(403, "Nyx account profile is unavailable");
   if (profile.account_status !== "active") throw new HttpError(403, "account is suspended");
