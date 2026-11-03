@@ -107,29 +107,52 @@ class Prefs(context: Context) {
             runCatching { tokenVault.decrypt(encrypted) }.getOrNull()
         }
 
+    /** Refresh tokens rotate; keep them encrypted with the same non-exportable Keystore key. */
+    val authRefreshToken: String?
+        get() = sp.getString("refresh_token_enc", null)?.let { encrypted ->
+            runCatching { tokenVault.decrypt(encrypted) }.getOrNull()
+        }
+
     var syncCursor: Long
         get() = sp.getLong("sync_cursor", 0L)
         set(value) {
             sp.edit().putLong("sync_cursor", value).apply()
         }
 
-    fun saveSession(url: String, token: String, username: String) {
+    fun saveSession(url: String, token: String, username: String, refreshToken: String? = null) {
         val encryptedToken = tokenVault.encrypt(token)
-        sp.edit()
+        val edit = sp.edit()
             .putString("server_url", url)
             .putString("auth_token_enc", encryptedToken)
             .remove("auth_token")
             .putString("account_username", username)
             .putLong("sync_cursor", 0L)
-            .apply()
+        if (!refreshToken.isNullOrBlank()) {
+            edit.putString("refresh_token_enc", tokenVault.encrypt(refreshToken))
+        } else {
+            edit.remove("refresh_token_enc")
+        }
+        edit.apply()
         serverUrl = url
         accountUsername = username
+        loggedIn = true
+    }
+
+    /** Atomically replace rotated Auth tokens without resetting the sync cursor or account cache. */
+    fun updateSessionTokens(token: String, refreshToken: String) {
+        require(token.isNotBlank() && refreshToken.isNotBlank()) { "session tokens must not be blank" }
+        sp.edit()
+            .putString("auth_token_enc", tokenVault.encrypt(token))
+            .putString("refresh_token_enc", tokenVault.encrypt(refreshToken))
+            .remove("auth_token")
+            .apply()
         loggedIn = true
     }
 
     fun clearSession() {
         sp.edit()
             .remove("auth_token_enc")
+            .remove("refresh_token_enc")
             .remove("auth_token")
             .remove("account_username")
             .putLong("sync_cursor", 0L)
