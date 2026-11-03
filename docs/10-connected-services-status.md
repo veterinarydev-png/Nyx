@@ -73,11 +73,25 @@
 - PR #1 مغلق ومُدمج في main؛ تغييرات الواجهة، Stories، إجراءات المجموعات، إخفاء التفاصيل التقنية، مدد الكتم، قاطع TURN وتجديد بيانات الاعتماد أصبحت في الفرع الأساسي.
 - تحقق CI على PR #1 نجح في بناء APK واختبارات الوحدة وفحص السيرفر. تشغيل ما بعد الدمج على main مسجل في https://github.com/veterinarydev-png/Nyx/actions/runs/41508618566.
 
-## Supabase
+## Supabase — Nyx backend preparation (3 November 2026)
 
-- المشروعات المتاحة aleef-platform وfanni-car ليست Nyx.
-- لم يتم تعديلها أو استخدامها.
-- مكدس Nyx المعتمد هو Cloudflare Worker + D1، مع R2 وFirebase كخدمات خارجية اختيارية تحتاج الإعداد.
+- تم استخدام المشروع المتاح في الاتصال الحالي فقط: `broklin619@gmail.com's Project`.
+- Project ref: `ojvqriovedmweitvooxz`; organization: `llbtfjontmndiooelyhq`; region: `eu-west-1`.
+- الحالة: `ACTIVE_HEALTHY`; PostgreSQL 17.11.
+- قاعدة Nyx: 26 جدولًا، RLS على كل الجداول، 90 policy، و9 جداول في Realtime.
+- Storage: bucket `nyx-media` وbucket `nyx-private-evidence`، والاثنان private.
+- Migrations: 8 مطبقة ومسجلة.
+- Edge Functions: `nyx-auth`, `nyx-api`, `nyx-admin` — الثلاثة ACTIVE.
+- Security Advisor: لا توجد تحذيرات حالية. Performance Advisor يعرض unused-index informational findings؛ لا توجد مؤشرات Foreign Keys غير مفهرسة بعد إضافة الفهارس.
+- لم يتم إنشاء أي Auth user أو ترقية Super Admin؛ حسابات Nyx في المشروع الجديد ما زالت صفرًا.
+- إعداد SMTP/Email templates وGoogle OAuth وSMS provider وAdmin MFA وFCM ما زال مطلوبًا/غير مثبت باختبارات حقيقية.
+- لم يتم تغيير Android أو استيراد بيانات Cloudflare أو تعطيل Worker/D1. Cloudflare ما زال إنتاج Nyx الحالي إلى أن يتم اختبار cutover والرجوع.
+
+روابط:
+- Dashboard: https://supabase.com/dashboard/project/ojvqriovedmweitvooxz
+- API: `https://ojvqriovedmweitvooxz.supabase.co`
+- الوظائف: `/functions/v1/nyx-auth`, `/functions/v1/nyx-api`, `/functions/v1/nyx-admin`
+- تفاصيل التنفيذ: [supabase/README.md](../supabase/README.md)
 
 ## حزمة استقرار الحسابات المحلية
 
