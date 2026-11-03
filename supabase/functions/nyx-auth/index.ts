@@ -530,19 +530,44 @@ async function updateOwnProfile(req: Request, body: Record<string, unknown>, db:
     email_verified: Boolean(data.email_verified_at), phone_verified: Boolean(data.phone_verified_at),
   });
 }
+
+async function confirmSignupEmail(req: Request, body: Record<string, unknown>, db: SupabaseClient) {
+  const email = requiredText(body.email, "email", 3, 254).toLowerCase();
+  const code = requiredText(body.code, "code", 6, 12);
+  const auth = publicClient();
+  const { data, error } = await auth.auth.verifyOtp({ email, token: code, type: "signup" });
+  if (error || !data.user || !data.session) throw new HttpError(400, "signup verification code is invalid or expired");
+  const { data: profile, error: profileError } = await db.from("profiles")
+    .select("id,username,display_name,email,phone_e164,birth_date,role,account_status")
+    .eq("id", data.user.id).maybeSingle();
+  if (profileError || !profile || profile.account_status !== "active") throw new HttpError(403, "account profile is unavailable");
+  await storeSession(
+    db, req, data.session as SessionResult,
+    optionalText(body.device_name, 80) || "Android device",
+    optionalText(body.platform, 20) || "android",
+  );
+  await securityEvent(db, req, data.user.id, "sign_up", "success", "email", { email_verified: true });
+  return json({
+    token: data.session.access_token,
+    refresh_token: data.session.refresh_token,
+    expires_at: (data.session.expires_at || Math.floor(Date.now() / 1000) + data.session.expires_in) * 1000,
+    user: safeUser(profile),
+  });
+}
+
 async function emailVerificationRequest(body: Record<string, unknown>, actor: Awaited<ReturnType<typeof getActor>>, db: SupabaseClient, req: Request) {
-  const email = actor.profile.email || actor.user.email;
+  const email = (actor.user as any).new_email || actor.user.email;
   if (!email) throw new HttpError(400, "email is not configured on this account");
-  const { error } = await publicClient().auth.resend({ type: "signup", email });
+  const { error } = await publicClient().auth.resend({ type: "email_change", email });
   if (error) throw new HttpError(503, "email verification could not be sent");
   await securityEvent(db, req, actor.profile.id, "email_change_requested", "success", "email");
   return json({ ok: true });
 }
 async function emailVerificationConfirm(body: Record<string, unknown>, actor: Awaited<ReturnType<typeof getActor>>, db: SupabaseClient, req: Request) {
   const code = requiredText(body.code, "code", 6, 12);
-  const email = actor.profile.email || actor.user.email;
+  const email = (actor.user as any).new_email || actor.user.email;
   if (!email) throw new HttpError(400, "email is not configured on this account");
-  const { error, data } = await publicClient().auth.verifyOtp({ email, token: code, type: "signup" });
+  const { error, data } = await publicClient().auth.verifyOtp({ email, token: code, type: "email_change" });
   if (error || !data.user) throw new HttpError(400, "email verification code is invalid or expired");
   await securityEvent(db, req, actor.profile.id, "email_changed", "success", "email");
   return json({ ok: true, email_verified: true });
@@ -579,6 +604,7 @@ async function main(req: Request): Promise<Response> {
     if (req.method === "POST" && url.pathname === "/v1/login") return await login(req, await readJson(req), db);
     if (req.method === "POST" && url.pathname === "/v1/refresh") return await refreshSession(req, await readJson(req), db);
     if (req.method === "POST" && url.pathname === "/v1/auth/google") return await googleSignIn(req, await readJson(req), db);
+    if (req.method === "POST" && url.pathname === "/v1/email/verification/confirm-signup") return await confirmSignupEmail(req, await readJson(req), db);
     if (req.method === "POST" && url.pathname === "/v1/password/reset-request") return await requestPasswordReset(await readJson(req), db);
     if (req.method === "POST" && url.pathname === "/v1/password/reset") return await completePasswordReset(await readJson(req), db);
     if (req.method === "POST" && url.pathname === "/v1/recover") return await recoverAccount(req, await readJson(req), db);
