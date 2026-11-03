@@ -465,6 +465,25 @@ async function reviewEvidence(db: SupabaseClient, actor: Actor, eid: string, bod
   }
   return { evidence_id: eid, parent_link_id: row.parent_link_id, review_status: status };
 }
+async function signMediaAsset(db: SupabaseClient, body: Record<string, unknown>) {
+  const assetId = idValue(body.asset_id, "asset_id");
+  const { data: asset, error: lookupError } = await db.from("media_assets")
+    .select("id,object_key,mime_type,original_name,size_bytes")
+    .eq("id", assetId).maybeSingle();
+  if (lookupError || !asset) throw new HttpError(404, "media asset not found");
+  if (asset.size_bytes > 26214400) throw new HttpError(413, "media asset exceeds the allowed size");
+  const { data, error } = await db.storage.from("nyx-media").createSignedUrl(asset.object_key, 60);
+  if (error || !data?.signedUrl) throw new HttpError(404, "private media object not found");
+  return {
+    signed_url: data.signedUrl,
+    expires_in_seconds: 60,
+    media_id: asset.id,
+    mime_type: asset.mime_type,
+    original_name: asset.original_name,
+    size_bytes: asset.size_bytes,
+  };
+}
+
 async function signMedia(db: SupabaseClient, body: Record<string, unknown>) {
   const bucket = textValue(body.bucket, "bucket", 1, 50);
   if (!["nyx-media", "nyx-private-evidence"].includes(bucket)) throw new HttpError(400, "unsupported storage bucket");
@@ -672,6 +691,7 @@ function auditResource(action: string, body: Record<string, unknown>) {
     resolve_report: { type: "report", field: "report_id" },
     review_parent_evidence: { type: "parent_link_evidence", field: "evidence_id" },
     signed_media: { type: "media", field: "object_key" },
+    signed_media_asset: { type: "media_asset", field: "asset_id" },
     group_members: { type: "group_members", field: "group_id" },
     group_messages: { type: "group_messages", field: "group_id" },
     update_admin: { type: "admin", field: "user_id", target: true },
@@ -874,6 +894,8 @@ async function main(req: Request): Promise<Response> {
       }
       case "signed_media":
         superOnly(actor); result = await signMedia(db, body); break;
+      case "signed_media_asset":
+        superOnly(actor); result = await signMediaAsset(db, body); break;
       case "update_system_flag":
         superOnly(actor); result = await updateFlag(db, body);
         await auditMutation(db, actor, "update_system_flag", "system_flag", String(body.key));
