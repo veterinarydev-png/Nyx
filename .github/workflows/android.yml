@@ -102,3 +102,17 @@ jobs:
         run: npm run check
       - name: Validate D1 migration chain and integrity constraints
         run: python server/scripts/validate_migrations.py
+
+  supabase-function-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Type-check Supabase Edge Functions
+        run: |
+          deno check --config supabase/functions/nyx-api/deno.json supabase/functions/nyx-api/index.ts
+          deno check --config supabase/functions/nyx-auth/deno.json supabase/functions/nyx-auth/index.ts
+          deno check --config supabase/functions/nyx-admin/deno.json supabase/functions/nyx-admin/index.ts
