@@ -83,7 +83,7 @@ function isAuthRoute(path: string): boolean {
   return [
     "/v1/register", "/v1/login", "/v1/refresh", "/v1/auth/google",
     "/v1/password/reset-request", "/v1/password/reset", "/v1/recover",
-    "/v1/me", "/v1/me/profile", "/v1/email/verification/request",
+    "/v1/email/verification/confirm-signup", "/v1/me", "/v1/me/profile", "/v1/email/verification/request",
     "/v1/email/verification/confirm", "/v1/recovery-code",
     "/v1/sessions", "/v1/sessions/revoke-others", "/v1/logout", "/v1/logout-all",
   ].includes(path) || /^\/v1\/sessions\/[0-9a-f-]{32,36}$/.test(path);
