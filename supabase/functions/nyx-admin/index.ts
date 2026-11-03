@@ -82,6 +82,12 @@ async function getActor(req: Request, db: SupabaseClient): Promise<Actor> {
   if (pe || !p) throw new HttpError(403, "Nyx profile is not initialized");
   if (p.account_status !== "active") throw new HttpError(403, "account is suspended or inactive");
   if (p.role !== "admin" && p.role !== "super_admin") throw new HttpError(403, "administrator access required");
+  const sessionId = typeof claims.session_id === "string" ? claims.session_id : "";
+  if (!sessionId) throw new HttpError(401, "session id is missing");
+  const { data: activeSession, error: sessionError } = await db.from("user_sessions")
+    .select("session_id").eq("session_id", sessionId).eq("user_id", p.id)
+    .is("revoked_at", null).gt("expires_at", new Date().toISOString()).maybeSingle();
+  if (sessionError || !activeSession) throw new HttpError(401, "this administrator session is revoked or expired");
   const actor = { ...p, aal: typeof claims.aal === "string" ? claims.aal : "aal1" } as Actor;
   if (actor.role === "admin") {
     const { data: ap, error: ae } = await db.from("admin_profiles")
@@ -260,8 +266,12 @@ async function assignRole(db: SupabaseClient, actor: Actor, uid: string, role: s
   if (uid === actor.id && role !== "super_admin" && await count(db, "profiles", q => q.eq("role", "super_admin")) <= 1) {
     throw new HttpError(409, "cannot demote the last Super Admin");
   }
-  const { data: target, error: te } = await db.from("profiles").select("id").eq("id", uid).maybeSingle();
+  const { data: target, error: te } = await db.from("profiles").select("id,role").eq("id", uid).maybeSingle();
   if (te || !target) throw new HttpError(404, "user not found");
+  if (target.role === "super_admin" && role !== "super_admin") {
+    const totalSuperAdmins = await count(db, "profiles", q => q.eq("role", "super_admin"));
+    if (totalSuperAdmins <= 1) throw new HttpError(409, "cannot demote or remove the last Super Admin");
+  }
   const { error } = await db.from("profiles").update({ role, updated_at: new Date().toISOString() }).eq("id", uid);
   if (error) throw new HttpError(500, "failed to update role");
   if (role === "admin") {
@@ -410,6 +420,39 @@ async function deleteGroup(db: SupabaseClient, gid: string) {
   return { group_id: gid, deleted: true, retained_evidence_assets: retained.size };
 }
 
+function auditResource(action: string, body: Record<string, unknown>) {
+  const mappings: Record<string, { type: string; field?: string; target?: boolean }> = {
+    user_detail: { type: "user", field: "user_id", target: true },
+    update_user: { type: "user", field: "user_id", target: true },
+    set_user_status: { type: "user", field: "user_id", target: true },
+    assign_role: { type: "user", field: "user_id", target: true },
+    user_security_events: { type: "user_security_events", field: "user_id", target: true },
+    list_conversations: { type: "conversations", field: "user_id", target: true },
+    conversation_messages: { type: "conversation", field: "conversation_id" },
+    group_detail: { type: "group", field: "group_id" },
+    delete_group: { type: "group", field: "group_id" },
+    report_context: { type: "report", field: "report_id" },
+    resolve_report: { type: "report", field: "report_id" },
+    review_parent_evidence: { type: "parent_link_evidence", field: "evidence_id" },
+    signed_media: { type: "media", field: "object_key" },
+    update_system_flag: { type: "system_flag", field: "key" },
+  };
+  const m = mappings[action];
+  if (!m) {
+    const type = action === "list_users" ? "users"
+      : action === "list_groups" ? "groups"
+      : action === "list_reports" ? "reports"
+      : action === "parent_links" ? "parent_links"
+      : action === "list_admins" ? "admins"
+      : action === "read_audit" ? "audit"
+      : "system";
+    return { type, id: String(body.query || "all"), target: null as string | null };
+  }
+  const raw = m.field ? body[m.field] : null;
+  const id = raw === undefined || raw === null ? "all" : String(raw).slice(0, 1024);
+  return { type: m.type, id, target: m.target && typeof raw === "string" && UUID.test(raw) ? raw : null };
+}
+
 async function main(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   if (req.method !== "POST") return json({ error: "POST required" }, 405);
@@ -435,8 +478,8 @@ async function main(req: Request): Promise<Response> {
   const action = textValue(body.action, "action", 1, 60);
   const reason = textValue(body.reason, "reason", 8, 500);
   const earlyTarget = typeof body.user_id === "string" && UUID.test(body.user_id) ? body.user_id : null;
+  const auditRef = auditResource(action, body);
   try {
-    await auditAccess(db, req, actor, action, "admin_action", action, reason, earlyTarget);
     let result: unknown;
     switch (action) {
       case "overview":
@@ -529,13 +572,14 @@ async function main(req: Request): Promise<Response> {
       default:
         throw new HttpError(400, "unknown admin action");
     }
+    await auditAccess(db, req, actor, action, auditRef.type, auditRef.id, reason, auditRef.target, "success");
     return json({ ok: true, result, request_id: req.headers.get("x-request-id") || null });
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;
     const message = e instanceof HttpError ? e.message : "unexpected server error";
     try {
-      await auditAccess(db, req, actor, action, "admin_action", action, reason, earlyTarget, "failure");
-    } catch { /* No sensitive response is returned if audit recording fails. */ }
+      await auditAccess(db, req, actor, action, auditRef.type, auditRef.id, reason, auditRef.target, status === 403 ? "denied" : "failure");
+    } catch { /* Do not return sensitive data when the access audit cannot be saved. */ }
     return json({ error: message }, status);
   }
 }
