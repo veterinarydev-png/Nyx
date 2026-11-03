@@ -846,8 +846,8 @@ fun FeatureCenterScreen(
                                 Text(adminGroupResult, style = MaterialTheme.typography.bodySmall)
                                 OutlinedTextField(mediaIdForAdmin, { mediaIdForAdmin = it }, label = { Text("Media ID للاطلاع على مرفق") }, modifier = Modifier.fillMaxWidth())
                                 Button(onClick = { scope.launch { try {
-                                    container.online.downloadAttachment(context, mediaIdForAdmin)
-                                } catch (e: Exception) { sensitiveResult = userFacingError(e) } } }, enabled = mediaIdForAdmin.isNotBlank()) { Text("فتح المرفق") }
+                                    container.online.downloadAttachment(context, mediaIdForAdmin, adminReason = sensitiveReason)
+                                } catch (e: Exception) { sensitiveResult = userFacingError(e) } } }, enabled = mediaIdForAdmin.isNotBlank() && sensitiveReason.trim().length >= 8) { Text("فتح المرفق") }
                                 Text("مراجعة روابط أولياء الأمور", style = MaterialTheme.typography.titleSmall)
                                 LazyColumn(Modifier.height(120.dp)) { items(parentAdminLinks, key = { it.optString("id") }) { link ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
