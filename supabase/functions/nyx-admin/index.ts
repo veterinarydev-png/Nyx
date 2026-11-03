@@ -594,7 +594,6 @@ async function createAdminInvitation(db: SupabaseClient, actor: Actor, body: Rec
     user_id: uid, created_by: actor.id, capabilities, active: false,
   }, { onConflict: "user_id" });
   if (adminError) throw new HttpError(500, "admin invitation exists but capabilities could not be saved");
-  await auditMutation(db, actor, "invite_admin", "user", uid, { username, capabilities, email_verified_required: true });
   return { id: uid, username, email, role: "admin", active: false, invited: true, capabilities };
 }
 
@@ -673,6 +672,11 @@ function auditResource(action: string, body: Record<string, unknown>) {
     resolve_report: { type: "report", field: "report_id" },
     review_parent_evidence: { type: "parent_link_evidence", field: "evidence_id" },
     signed_media: { type: "media", field: "object_key" },
+    group_members: { type: "group_members", field: "group_id" },
+    group_messages: { type: "group_messages", field: "group_id" },
+    update_admin: { type: "admin", field: "user_id", target: true },
+    delete_admin: { type: "admin", field: "user_id", target: true },
+    verify_parent_link: { type: "parent_link", field: "link_id" },
     update_system_flag: { type: "system_flag", field: "key" },
   };
   const m = mappings[action];
