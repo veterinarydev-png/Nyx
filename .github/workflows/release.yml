@@ -44,6 +44,7 @@ jobs:
           NYX_GOOGLE_SERVER_CLIENT_ID: ${{ secrets.NYX_GOOGLE_SERVER_CLIENT_ID }}
           NYX_SUPABASE_API_BASE_URL: ${{ vars.NYX_SUPABASE_API_BASE_URL }}
           NYX_SUPABASE_PUBLISHABLE_KEY: ${{ vars.NYX_SUPABASE_PUBLISHABLE_KEY }}
+          NYX_SUPABASE_PROJECT_URL: ${{ vars.NYX_SUPABASE_PROJECT_URL }}
         run: gradle :app:assembleRelease --stacktrace
 
       - name: Checksum
