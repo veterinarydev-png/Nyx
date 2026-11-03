@@ -8,8 +8,10 @@ val appVersion = "0.3.0"
 // Release signing comes from environment variables (set by the GitHub Actions release workflow).
 val nyxKeystorePath: String? = providers.environmentVariable("NYX_KEYSTORE_PATH").orNull
 val defaultServerUrl = providers.environmentVariable("NYX_SUPABASE_API_BASE_URL")
+    .map { it.ifBlank { "https://nyx-server.nyxapp.workers.dev" } }
     .orElse("https://nyx-server.nyxapp.workers.dev").get()
 val supabasePublishableKey = providers.environmentVariable("NYX_SUPABASE_PUBLISHABLE_KEY")
+    .map { it.ifBlank { "sb_publishable_epWLmYYB5oFVSseH0Qi4hA_4pwpSV72" } }
     .orElse("sb_publishable_epWLmYYB5oFVSseH0Qi4hA_4pwpSV72").get()
 fun buildConfigSecret(name: String): String = providers.environmentVariable(name).orElse("").get()
     .replace("\\", "\\\\").replace("\"", "\\\"")
