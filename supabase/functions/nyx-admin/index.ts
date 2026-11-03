@@ -373,7 +373,7 @@ async function activeSessions(db: SupabaseClient, body: Record<string, unknown>)
     .gt("expires_at", new Date().toISOString())
     .order("last_seen_at", { ascending: false })
     .limit(limit);
-  if (body.user_id) query = query.eq("user_id", uuid(body.user_id, "user_id"));
+  if (body.user_id) query = query.eq("user_id", idValue(body.user_id, "user_id"));
   const { data, error } = await query;
   if (error) throw new HttpError(500, "failed to list active device sessions");
   const filtered = qText
@@ -384,7 +384,7 @@ async function activeSessions(db: SupabaseClient, body: Record<string, unknown>)
   return { sessions: filtered };
 }
 
-async function revokeDeviceSession(db: SupabaseClient, actor: Profile, sessionId: string) {
+async function revokeDeviceSession(db: SupabaseClient, actor: Actor, sessionId: string) {
   const { data: session, error: readError } = await db.from("user_sessions")
     .select("session_id,user_id,device_name,platform").eq("session_id", sessionId).maybeSingle();
   if (readError || !session) throw new HttpError(404, "device session not found");
@@ -400,7 +400,7 @@ async function revokeDeviceSession(db: SupabaseClient, actor: Profile, sessionId
   return { session_id: sessionId, user_id: session.user_id, revoked: true };
 }
 
-async function revokeAllUserSessions(db: SupabaseClient, actor: Profile, userId: string) {
+async function revokeAllUserSessions(db: SupabaseClient, actor: Actor, userId: string) {
   const { data: target, error: targetError } = await db.from("profiles").select("id,role")
     .eq("id", userId).maybeSingle();
   if (targetError || !target) throw new HttpError(404, "user not found");
