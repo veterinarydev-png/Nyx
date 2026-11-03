@@ -13,6 +13,9 @@ val defaultServerUrl = providers.environmentVariable("NYX_SUPABASE_API_BASE_URL"
 val supabasePublishableKey = providers.environmentVariable("NYX_SUPABASE_PUBLISHABLE_KEY")
     .map { it.ifBlank { "sb_publishable_epWLmYYB5oFVSseH0Qi4hA_4pwpSV72" } }
     .orElse("sb_publishable_epWLmYYB5oFVSseH0Qi4hA_4pwpSV72").get()
+val supabaseProjectUrl = providers.environmentVariable("NYX_SUPABASE_PROJECT_URL")
+    .map { it.ifBlank { "https://ojvqriovedmweitvooxz.supabase.co" } }
+    .orElse("https://ojvqriovedmweitvooxz.supabase.co").get()
 fun buildConfigSecret(name: String): String = providers.environmentVariable(name).orElse("").get()
     .replace("\\", "\\\\").replace("\"", "\\\"")
 
@@ -31,6 +34,7 @@ android {
         buildConfigField("String", "APP_VERSION", "\"$appVersion\"")
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"$defaultServerUrl\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"$supabasePublishableKey\"")
+        buildConfigField("String", "SUPABASE_PROJECT_URL", "\"$supabaseProjectUrl\"")
         buildConfigField("String", "FIREBASE_API_KEY", "\"${buildConfigSecret("NYX_FIREBASE_API_KEY")}\"")
         buildConfigField("String", "FIREBASE_APP_ID", "\"${buildConfigSecret("NYX_FIREBASE_APP_ID")}\"")
         buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${buildConfigSecret("NYX_FIREBASE_PROJECT_ID")}\"")
