@@ -14,10 +14,14 @@ class OnlineService(
     private val api: ServerApi,
     private val sync: SyncManager,
 ) {
+    /**
+     * Returns true when registration is already authenticated, false when email OTP confirmation
+     * is required. The caller must keep the form open until confirmSignupEmail succeeds.
+     */
     suspend fun register(
         url: String, username: String, displayName: String, password: String,
         email: String, phoneE164: String, birthDate: String,
-    ) {
+    ): Boolean {
         val base = Rules.normalizeServerUrl(url)
         val body = JSONObject()
             .put("username", username)
@@ -29,7 +33,33 @@ class OnlineService(
             .put("device_name", deviceLabel())
             .put("platform", "android")
         val r = api.call("POST", "/v1/register", body, baseUrl = base)
-        sync.withSessionChange { prefs.saveSession(base, r.getString("token"), username) }
+        val token = r.optString("token")
+        if (token.isBlank()) {
+            if (r.optBoolean("verification_required") || r.optBoolean("email_verification_required")) return false
+            throw IllegalStateException("الخادم لم يُرجع جلسة تسجيل دخول صالحة")
+        }
+        sync.withSessionChange {
+            prefs.saveSession(base, token, username, r.optString("refresh_token").takeIf { it.isNotBlank() })
+        }
+        sync.syncOnce()
+        return true
+    }
+
+    suspend fun confirmSignupEmail(url: String, email: String, code: String, username: String) {
+        val base = Rules.normalizeServerUrl(url)
+        val result = api.call(
+            "POST", "/v1/email/verification/confirm-signup",
+            JSONObject().put("email", email.trim().lowercase()).put("code", code.trim())
+                .put("device_name", deviceLabel()).put("platform", "android"),
+            baseUrl = base,
+        )
+        sync.withSessionChange {
+            prefs.saveSession(
+                base, result.getString("token"),
+                result.optJSONObject("user")?.optString("username").orEmpty().ifBlank { username },
+                result.optString("refresh_token").takeIf { it.isNotBlank() },
+            )
+        }
         sync.syncOnce()
     }
     suspend fun login(url: String, username: String, password: String) {
@@ -37,7 +67,7 @@ class OnlineService(
         val body = JSONObject().put("username", username).put("password", password)
             .put("device_name", deviceLabel()).put("platform", "android")
         val r = api.call("POST", "/v1/login", body, baseUrl = base)
-        sync.withSessionChange { prefs.saveSession(base, r.getString("token"), username) }
+        sync.withSessionChange { prefs.saveSession(base, r.getString("token"), username, r.optString("refresh_token").takeIf { it.isNotBlank() }) }
         sync.syncOnce()
     }
 
@@ -49,7 +79,7 @@ class OnlineService(
         val result = api.call("POST", "/v1/auth/google", body, baseUrl = base)
         val account = result.optJSONObject("user")
         val accountName = account?.optString("username").orEmpty().ifBlank { username }
-        sync.withSessionChange { prefs.saveSession(base, result.getString("token"), accountName) }
+        sync.withSessionChange { prefs.saveSession(base, result.getString("token"), accountName, result.optString("refresh_token").takeIf { it.isNotBlank() }) }
         sync.syncOnce()
     }
 
