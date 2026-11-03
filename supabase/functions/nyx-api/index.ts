@@ -108,9 +108,10 @@ async function forwardAuth(req: Request, url: URL): Promise<Response> {
 }
 
 
-function isAdminRoute(method: string, path: string): boolean {
+function isAdminRoute(method: string, path: string, url: URL): boolean {
   return path === "/v1/admin" || path.startsWith("/v1/admin/") ||
-    path === "/v1/admins" || /^\/v1\/admins\/[0-9a-f-]{36}$/.test(path);
+    path === "/v1/admins" || /^\/v1\/admins\/[0-9a-f-]{36}$/.test(path) ||
+    (method === "GET" && /^\/v1\/media\/[0-9a-f-]{36}$/.test(path) && url.searchParams.get("admin") === "1");
 }
 
 async function forwardAdmin(req: Request, url: URL): Promise<Response> {
@@ -183,6 +184,11 @@ async function forwardAdmin(req: Request, url: URL): Promise<Response> {
   }
   else if ((match = /^\/v1\/admin\/groups\/([0-9a-f-]{36})$/.exec(path)) && method === "DELETE") {
     action = "delete_group"; body.group_id = match[1];
+  }
+  else if (method === "GET" && /^\/v1\/media\/[0-9a-f-]{36}$/.test(path) && url.searchParams.get("admin") === "1") {
+    action = "signed_media_asset";
+    body.asset_id = path.split("/").pop();
+    needsExplicitReason = true;
   }
   else if ((match = /^\/v1\/admin\/sessions\/([0-9a-f-]{32,36})$/.exec(path)) && method === "DELETE") {
     action = "revoke_session"; body.session_id = match[1];
@@ -283,6 +289,26 @@ async function forwardAdmin(req: Request, url: URL): Promise<Response> {
   }
   if (action === "revoke_user_sessions") {
     return json({ revoked: result.revoked_count || 0, user_id: result.user_id });
+  }
+  if (action === "signed_media_asset") {
+    const signedUrl = String(result.signed_url || "");
+    if (!signedUrl.startsWith(supabaseUrl() + "/storage/")) return json({ error: "invalid signed media location" }, 502);
+    let media: Response;
+    try { media = await fetch(signedUrl, { redirect: "error" }); }
+    catch { return json({ error: "private media service is unavailable" }, 502); }
+    if (!media.ok) return json({ error: "private media object could not be opened" }, 502);
+    const contentLength = Number(media.headers.get("content-length") || result.size_bytes || 0);
+    if (contentLength > 25 * 1024 * 1024) return json({ error: "media asset exceeds the allowed size" }, 413);
+    const fileName = String(result.original_name || "nyx-media").replace(/[\\r\\n"\\\\]/g, "_").slice(0, 180);
+    return new Response(media.body, {
+      status: 200,
+      headers: {
+        "Content-Type": String(result.mime_type || media.headers.get("content-type") || "application/octet-stream"),
+        "Content-Disposition": "inline; filename=\"" + fileName + "\"",
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
   }
   return json(result);
 }
@@ -1094,7 +1120,7 @@ async function main(req: Request): Promise<Response> {
     try { return await forwardAuth(req, url); }
     catch (e) { return json({ error: e instanceof HttpError ? e.message : "authentication service unavailable" }, e instanceof HttpError ? e.status : 503); }
   }
-  if (isAdminRoute(req.method, url.pathname)) {
+  if (isAdminRoute(req.method, url.pathname, url)) {
     try { return await forwardAdmin(req, url); }
     catch (e) { return json({ error: e instanceof HttpError ? e.message : "admin service unavailable" }, e instanceof HttpError ? e.status : 503); }
   }
