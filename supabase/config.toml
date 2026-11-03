@@ -1,0 +1,13 @@
+project_id = "ojvqriovedmweitvooxz"
+
+[db]
+major_version = 17
+
+[functions.nyx-auth]
+verify_jwt = false
+
+[functions.nyx-api]
+verify_jwt = false
+
+[functions.nyx-admin]
+verify_jwt = false
