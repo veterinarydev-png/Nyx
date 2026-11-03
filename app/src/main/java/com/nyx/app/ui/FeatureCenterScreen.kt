@@ -124,11 +124,12 @@ fun FeatureCenterScreen(
     var parentalResult by remember { mutableStateOf("") }
     val sensitiveConversations = remember { mutableStateListOf<JSONObject>() }
     var newAdminUsername by rememberSaveable { mutableStateOf("") }
-    var newAdminPassword by rememberSaveable { mutableStateOf("") }
+    var newAdminEmail by rememberSaveable { mutableStateOf("") }
     var newAdminCanReviewReports by rememberSaveable { mutableStateOf(true) }
     var newAdminCanManageUsers by rememberSaveable { mutableStateOf(false) }
     var newAdminCanManageGroups by rememberSaveable { mutableStateOf(false) }
     var sensitiveUserId by rememberSaveable { mutableStateOf("") }
+    var sensitiveReason by rememberSaveable { mutableStateOf("") }
     var sensitiveResult by remember { mutableStateOf("") }
     var conversationId by rememberSaveable { mutableStateOf("") }
     var conversationResult by remember { mutableStateOf("") }
@@ -744,7 +745,7 @@ fun FeatureCenterScreen(
                                     Text(report.optString("details"))
                                     Row {
                                         TextButton(onClick = { scope.launch { try {
-                                            reportContext = container.api.call("GET", "/v1/admin/reports/${report.optString("id")}/context")
+                                            reportContext = container.api.call("GET", "/v1/admin/reports/${report.optString("id")}/context?reason=" + java.net.URLEncoder.encode("Reviewing this submitted report for moderation.", "UTF-8"))
                                             reportContextForId = report.optString("id")
                                         } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("معاينة المحتوى") }
                                         TextButton(onClick = { scope.launch { try { container.api.call("POST", "/v1/admin/reports/${report.optString("id")}/resolve", JSONObject().put("status", "resolved").put("resolution", "تمت المراجعة")); loadAdmin() } catch (e: Exception) { notice = userFacingError(e) } } }) { Text("حل البلاغ") }
@@ -789,7 +790,8 @@ fun FeatureCenterScreen(
                                 SuperAdminTools(container)
                                 HorizontalDivider(); Text("إنشاء Admin عادي", style = MaterialTheme.typography.titleSmall)
                                 OutlinedTextField(newAdminUsername, { newAdminUsername = it }, label = { Text("اسم المستخدم") }, modifier = Modifier.fillMaxWidth())
-                                OutlinedTextField(newAdminPassword, { newAdminPassword = it }, label = { Text("كلمة مرور أولية (12 حرفًا على الأقل)") }, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(newAdminEmail, { newAdminEmail = it }, label = { Text("البريد الإلكتروني للأدمن") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
+                                Text("سيتم إرسال دعوة عبر البريد. لن يتفعّل دور الأدمن إلا بعد تأكيد البريد.", style = MaterialTheme.typography.bodySmall)
                                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                     Checkbox(newAdminCanReviewReports, { newAdminCanReviewReports = it }); Text("مراجعة البلاغات")
                                 }
@@ -805,9 +807,9 @@ fun FeatureCenterScreen(
                                         if (newAdminCanManageUsers) add("manage_users")
                                         if (newAdminCanManageGroups) add("manage_groups")
                                     }
-                                    container.api.call("POST", "/v1/admins", JSONObject().put("username", newAdminUsername).put("password", newAdminPassword).put("display_name", newAdminUsername).put("capabilities", JSONArray(selectedCaps)))
-                                    newAdminUsername = ""; newAdminPassword = ""; notice = "تم إنشاء الأدمن"; loadAdmin()
-                                } catch (e: Exception) { notice = userFacingError(e) } } }, enabled = newAdminUsername.isNotBlank() && newAdminPassword.length >= 12) { Text("إنشاء الأدمن") }
+                                    container.api.call("POST", "/v1/admins", JSONObject().put("username", newAdminUsername).put("email", newAdminEmail.trim()).put("display_name", newAdminUsername).put("capabilities", JSONArray(selectedCaps)))
+                                    newAdminUsername = ""; newAdminEmail = ""; notice = "تم إرسال دعوة الأدمن عبر البريد"; loadAdmin()
+                                } catch (e: Exception) { notice = userFacingError(e) } } }, enabled = newAdminUsername.isNotBlank() && newAdminEmail.contains("@")) { Text("إرسال دعوة الأدمن") }
                                 Text("إدارة الأدمنز العاديين", style = MaterialTheme.typography.titleSmall)
                                 LazyColumn(Modifier.height(150.dp)) { items(adminAccounts, key = { it.optString("id") }) { admin ->
                                     Column(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
@@ -833,11 +835,13 @@ fun FeatureCenterScreen(
                                 Text("مراجعة رسائل مجموعة", style = MaterialTheme.typography.titleSmall)
                                 OutlinedTextField(adminGroupId, { adminGroupId = it }, label = { Text("Group ID") }, modifier = Modifier.fillMaxWidth())
                                 Button(onClick = { scope.launch { try {
-                                    adminGroupResult = container.api.call("GET", "/v1/admin/groups/$adminGroupId/messages").toString(2)
-                                } catch (e: Exception) { adminGroupResult = userFacingError(e) } } }, enabled = adminGroupId.isNotBlank()) { Text("عرض رسائل المجموعة") }
+                                    val reason = java.net.URLEncoder.encode(sensitiveReason, "UTF-8")
+                                    adminGroupResult = container.api.call("GET", "/v1/admin/groups/$adminGroupId/messages?reason=" + reason).toString(2)
+                                } catch (e: Exception) { adminGroupResult = userFacingError(e) } } }, enabled = adminGroupId.isNotBlank() && sensitiveReason.trim().length >= 8) { Text("عرض رسائل المجموعة") }
                                 Button(onClick = { scope.launch { try {
-                                    adminGroupMembersResult = container.api.call("GET", "/v1/admin/groups/$adminGroupId/members").toString(2)
-                                } catch (e: Exception) { adminGroupMembersResult = userFacingError(e) } } }, enabled = adminGroupId.isNotBlank()) { Text("عرض أعضاء المجموعة") }
+                                    val reason = java.net.URLEncoder.encode(sensitiveReason, "UTF-8")
+                                    adminGroupMembersResult = container.api.call("GET", "/v1/admin/groups/$adminGroupId/members?reason=" + reason).toString(2)
+                                } catch (e: Exception) { adminGroupMembersResult = userFacingError(e) } } }, enabled = adminGroupId.isNotBlank() && sensitiveReason.trim().length >= 8) { Text("عرض أعضاء المجموعة") }
                                 Text(adminGroupMembersResult, style = MaterialTheme.typography.bodySmall)
                                 Text(adminGroupResult, style = MaterialTheme.typography.bodySmall)
                                 OutlinedTextField(mediaIdForAdmin, { mediaIdForAdmin = it }, label = { Text("Media ID للاطلاع على مرفق") }, modifier = Modifier.fillMaxWidth())
@@ -862,18 +866,25 @@ fun FeatureCenterScreen(
                                     }
                                 } }
                                 Text("حسابات المستخدمين", style = MaterialTheme.typography.titleSmall)
+                                OutlinedTextField(
+                                    sensitiveReason,
+                                    { sensitiveReason = it },
+                                    label = { Text("سبب مراجعة الحساب أو المحادثة (8 أحرف على الأقل)") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
                                 LazyColumn(Modifier.height(180.dp)) { items(adminUsers, key = { it.optString("id") }) { user ->
                                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                                         Text("@${user.optString("username")} · ${user.optString("role")} · ${user.optString("account_status")}", modifier = Modifier.weight(1f))
                                         if (role == "super_admin") TextButton(onClick = { 
                                             sensitiveUserId = user.optString("id")
                                             scope.launch { try {
-                                                val result = container.api.call("GET", "/v1/admin/users/${user.optString("id")}")
+                                                val reason = java.net.URLEncoder.encode(sensitiveReason, "UTF-8")
+                                                val result = container.api.call("GET", "/v1/admin/users/${user.optString("id")}?reason=" + reason)
                                                 sensitiveResult = result.toString(2)
                                                 sensitiveConversations.clear()
                                                 conversationResult = ""
                                             } catch (e: Exception) { sensitiveResult = userFacingError(e) } }
-                                        }) { Text("تفاصيل") }
+                                        }, enabled = sensitiveReason.trim().length >= 8) { Text("تفاصيل") }
                                         if (user.optString("role") != "super_admin") TextButton(onClick = { scope.launch { try {
                                             val next = if (user.optString("account_status") == "suspended") "active" else "suspended"
                                             container.api.call("PUT", "/v1/admin/users/${user.optString("id")}/status", JSONObject().put("status", next))
@@ -889,15 +900,17 @@ fun FeatureCenterScreen(
                                 } }
                                 OutlinedTextField(sensitiveUserId, { sensitiveUserId = it }, label = { Text("User ID لمراجعة سجل الحساب الحساس") }, modifier = Modifier.fillMaxWidth())
                                 Button(onClick = { scope.launch { try {
-                                    val result = container.api.call("GET", "/v1/admin/users/$sensitiveUserId")
+                                    val reason = java.net.URLEncoder.encode(sensitiveReason, "UTF-8")
+                                    val result = container.api.call("GET", "/v1/admin/users/$sensitiveUserId?reason=" + reason)
                                     sensitiveResult = result.toString(2)
-                                } catch (e: Exception) { sensitiveResult = userFacingError(e) } } }, enabled = sensitiveUserId.isNotBlank()) { Text("مراجعة بيانات الحساب") }
+                                } catch (e: Exception) { sensitiveResult = userFacingError(e) } } }, enabled = sensitiveUserId.isNotBlank() && sensitiveReason.trim().length >= 8) { Text("مراجعة بيانات الحساب") }
                                 Text(sensitiveResult, style = MaterialTheme.typography.bodySmall)
                                 Button(onClick = { scope.launch { try {
-                                    val result = container.api.call("GET", "/v1/admin/users/$sensitiveUserId/conversations")
+                                    val reason = java.net.URLEncoder.encode(sensitiveReason, "UTF-8")
+                                    val result = container.api.call("GET", "/v1/admin/users/$sensitiveUserId/conversations?reason=" + reason)
                                     sensitiveConversations.clear(); val ca = result.optJSONArray("conversations") ?: JSONArray()
                                     for (i in 0 until ca.length()) sensitiveConversations.add(ca.getJSONObject(i))
-                                } catch (e: Exception) { sensitiveResult = userFacingError(e) } } }, enabled = sensitiveUserId.isNotBlank()) { Text("عرض محادثات الحساب") }
+                                } catch (e: Exception) { sensitiveResult = userFacingError(e) } } }, enabled = sensitiveUserId.isNotBlank() && sensitiveReason.trim().length >= 8) { Text("عرض محادثات الحساب") }
                                 LazyColumn(Modifier.height(180.dp)) { items(sensitiveConversations, key = { it.optString("id") }) { conversation ->
                                     Column(Modifier.fillMaxWidth().clickable {
                                         conversationId = conversation.optString("id")
@@ -909,9 +922,10 @@ fun FeatureCenterScreen(
                                 } }
                                 OutlinedTextField(conversationId, { conversationId = it }, label = { Text("Conversation ID لمراجعة المحادثة") }, modifier = Modifier.fillMaxWidth())
                                 Button(onClick = { scope.launch { try {
-                                    val result = container.api.call("GET", "/v1/admin/conversations/$conversationId/messages")
+                                    val reason = java.net.URLEncoder.encode(sensitiveReason, "UTF-8")
+                                    val result = container.api.call("GET", "/v1/admin/conversations/$conversationId/messages?reason=" + reason)
                                     conversationResult = result.toString(2)
-                                } catch (e: Exception) { conversationResult = userFacingError(e) } } }, enabled = conversationId.isNotBlank()) { Text("الاطلاع على المحادثة") }
+                                } catch (e: Exception) { conversationResult = userFacingError(e) } } }, enabled = conversationId.isNotBlank() && sensitiveReason.trim().length >= 8) { Text("الاطلاع على المحادثة") }
                                 Text(conversationResult, style = MaterialTheme.typography.bodySmall)
                             }
                         }
