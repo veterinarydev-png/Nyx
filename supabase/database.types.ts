@@ -709,6 +709,83 @@ export type Database = {
           },
         ]
       }
+      nyx_import_runs: {
+        Row: {
+          completed_at: string | null
+          id: string
+          imported_counts: Json
+          initiated_by: string | null
+          notes: string
+          source_counts: Json
+          source_database_id: string
+          source_snapshot_ref: string
+          source_system: string
+          started_at: string
+          status: string
+          validation_results: Json
+        }
+        Insert: {
+          completed_at?: string | null
+          id?: string
+          imported_counts?: Json
+          initiated_by?: string | null
+          notes?: string
+          source_counts?: Json
+          source_database_id: string
+          source_snapshot_ref?: string
+          source_system?: string
+          started_at?: string
+          status?: string
+          validation_results?: Json
+        }
+        Update: {
+          completed_at?: string | null
+          id?: string
+          imported_counts?: Json
+          initiated_by?: string | null
+          notes?: string
+          source_counts?: Json
+          source_database_id?: string
+          source_snapshot_ref?: string
+          source_system?: string
+          started_at?: string
+          status?: string
+          validation_results?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "nyx_import_runs_initiated_by_fkey"
+            columns: ["initiated_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      nyx_legacy_id_map: {
+        Row: {
+          entity_type: string
+          import_run_id: string | null
+          imported_at: string
+          legacy_id: string
+          supabase_id: string
+        }
+        Insert: {
+          entity_type: string
+          import_run_id?: string | null
+          imported_at?: string
+          legacy_id: string
+          supabase_id: string
+        }
+        Update: {
+          entity_type?: string
+          import_run_id?: string | null
+          imported_at?: string
+          legacy_id?: string
+          supabase_id?: string
+        }
+        Relationships: []
+      }
       parent_link_evidence: {
         Row: {
           created_at: string
