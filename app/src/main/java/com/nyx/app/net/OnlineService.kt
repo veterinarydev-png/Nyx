@@ -191,8 +191,19 @@ class OnlineService(
         sync.syncOnce()
     }
 
-    suspend fun downloadAttachment(context: Context, mediaId: String, reportId: String? = null) {
-        val suffix = reportId?.let { "?report_id=" + java.net.URLEncoder.encode(it, "UTF-8") } ?: ""
+    suspend fun downloadAttachment(
+        context: Context,
+        mediaId: String,
+        reportId: String? = null,
+        adminReason: String? = null,
+    ) {
+        val params = mutableListOf<String>()
+        reportId?.let { params += "report_id=" + java.net.URLEncoder.encode(it, "UTF-8") }
+        adminReason?.takeIf { it.isNotBlank() }?.let {
+            params += "admin=1"
+            params += "reason=" + java.net.URLEncoder.encode(it, "UTF-8")
+        }
+        val suffix = params.takeIf { it.isNotEmpty() }?.joinToString("&", prefix = "?") ?: ""
         val (bytes, mime) = api.downloadBinary("/v1/media/$mediaId$suffix")
         val extension = when (mime) {
             "image/jpeg" -> ".jpg"; "image/png" -> ".png"; "image/webp" -> ".webp"
