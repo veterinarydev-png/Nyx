@@ -144,7 +144,9 @@ async function recordFailedAttempt(db: SupabaseClient, keys: string[]) {
   }
 }
 async function clearFailedAttempts(db: SupabaseClient, keys: string[]) {
-  const { error } = await db.from("auth_rate_limits").delete().in("key_hash", keys);
+  // Clear only the account+IP bucket. Keep the shared-IP bucket so a successful
+  // login to one account cannot reset the cross-account password-spray counter.
+  const { error } = await db.from("auth_rate_limits").delete().eq("key_hash", keys[0]);
   if (error) throw new HttpError(503, "authentication rate limit could not be cleared");
 }
 async function findProfileByUsername(db: SupabaseClient, username: string) {
