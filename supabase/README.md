@@ -4,6 +4,65 @@
 
 ## الحالة الفعلية للمشروع المستضاف
 
+- Project ref: `ojvqriovedmweitvooxz`
+- Region: `eu-west-1` (Ireland), PostgreSQL 17.11
+- Dashboard: https://supabase.com/dashboard/project/ojvqriovedmweitvooxz
+- API: `https://ojvqriovedmweitvooxz.supabase.co`
+- 28 public tables, all 28 protected by RLS.
+- 92 RLS policies; no public app table is missing RLS.
+- 9 tables in Realtime.
+- 2 private Storage buckets: `nyx-media` and `nyx-private-evidence`.
+- 11 migrations applied. Security Advisor currently returns no findings.
+- Edge Functions: `nyx-auth` ACTIVE v5; `nyx-api` ACTIVE v4; `nyx-admin` ACTIVE v4.
+- Generated database types refreshed in `database.types.ts`.
+
+**No production data has been moved.** Auth users, profiles, legacy ID map and import run rows are all still zero. Android still uses Cloudflare and Cloudflare D1/Worker have not been changed.
+
+## What is implemented
+
+- Supabase Auth wrapper for sign-up/sign-in, refresh, Google ID-token flow, password recovery, email verification, session listing/revocation and account recovery.
+- Nyx API Edge Function for chats, sync, requests, groups, messages, stories, Nearby, location shares, media, reports, guardian links, live signalling and device registration.
+- Nyx Admin Edge Function with server-side RBAC, MFA AAL2 check, sensitive-read reason logging, append-only audit, user status, roles, reports, group moderation, session revocation, guardian verification and email invitations for ordinary Admins.
+- Legacy Android `/v1/admin/*` routes are bridged through `nyx-api` to the new `nyx-admin` function; detailed reads require an explicit reason.
+- Super Admin has full application/admin access. Ordinary Admins remain restricted to explicitly granted capabilities.
+- Import control: `nyx_legacy_id_map` and `nyx_import_runs`, server-only with RLS.
+
+## External configuration still required
+
+These are hard blockers before claiming production readiness:
+
+1. Configure Auth SMTP and a verified sender domain. Without it, registration/verification, password recovery and Admin invitation delivery cannot be accepted as live.
+2. Configure Google OAuth Client ID/Secret, Android package and signing fingerprints before Google sign-in can be tested.
+3. Configure an SMS provider and verify Egyptian/international phone OTP delivery if phone login is required.
+4. Create the owner Auth account with a verified email/phone, enrol MFA, and only then provision the first `super_admin`. The admin function requires AAL2 and deliberately rejects the old Cloudflare bootstrap secret.
+5. Configure Firebase Android credentials and the FCM server secret before push notifications can be tested.
+6. Keep live parental camera/microphone disabled until legal approval, TURN, usage guard and consent/device tests are complete.
+
+## Verified Cloudflare source inventory
+
+Read-only review of D1 `nyx-db` found:
+- 2 accounts: one `super_admin`, one ordinary user.
+- 1 direct conversation, 4 direct messages, 12 sync events.
+- 3 legacy token/session rows and 1 registered push token.
+- No groups, stories, reports, media assets, parent links, live sessions, Nearby presence or location shares.
+- Both D1 accounts have no email, no verified email, no phone, no verified phone and no Google identity.
+
+D1 password hashes and token hashes are not imported into Auth. Old sessions will be revoked/expire and users must re-claim their accounts with a verified contact method and set a new password. See [the detailed Arabic migration plan](../docs/16-supabase-data-migration-plan-ar.md).
+
+## Cutover safety
+
+- Do not change Android's default server URL yet.
+- Do not disable Cloudflare Worker/D1.
+- Do not import user/message data until the two legacy accounts have been safely linked to verified Supabase Auth identities and the source snapshot is backed up.
+- Run row-count, reference, cursor, RLS and device-to-device acceptance tests first.
+- Keep D1 intact until the cutover has passed and rollback is no longer needed.
+
+# Nyx on Supabase — hosted backend preparation
+
+**آخر تحديث: 3 نوفمبر 2026**
+
+## الحالة الفعلية للمشروع المستضاف
+
 - Supabase project: `broklin619@gmail.com's Project`
 - Project ref: `ojvqriovedmweitvooxz`
 - Region: `eu-west-1` (Ireland)
