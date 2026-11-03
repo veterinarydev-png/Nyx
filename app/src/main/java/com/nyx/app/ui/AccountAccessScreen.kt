@@ -51,6 +51,8 @@ fun AccountAccessScreen(
     var confirmPassword by rememberSaveable { mutableStateOf("") }
     var resetCode by rememberSaveable { mutableStateOf("") }
     var resetRequested by rememberSaveable { mutableStateOf(false) }
+    var signupVerificationPending by rememberSaveable { mutableStateOf(false) }
+    var signupCode by rememberSaveable { mutableStateOf("") }
     var busy by rememberSaveable { mutableStateOf(false) }
     var feedback by rememberSaveable { mutableStateOf("") }
     var feedbackSuccess by rememberSaveable { mutableStateOf(false) }
@@ -124,7 +126,12 @@ fun AccountAccessScreen(
                     )
                     OutlinedTextField(
                         value = email,
-                        onValueChange = { email = it.trim().take(254); feedback = "" },
+                        onValueChange = {
+                            email = it.trim().take(254)
+                            signupCode = ""
+                            signupVerificationPending = false
+                            feedback = ""
+                        },
                         label = { Text("البريد الإلكتروني") },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                         singleLine = true,
@@ -164,47 +171,89 @@ fun AccountAccessScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (signupVerificationPending) {
+                        Text(
+                            "أرسلنا رمز تأكيد إلى $email. أدخل الرمز لإكمال إنشاء الحساب.",
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        OutlinedTextField(
+                            value = signupCode,
+                            onValueChange = { signupCode = it.filter(Char::isDigit).take(6); feedback = "" },
+                            label = { Text("رمز تأكيد البريد — 6 أرقام") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                     Button(
                         enabled = !busy && serverReady,
                         onClick = {
-                            val parsedDate = runCatching { LocalDate.parse(birthDate) }.getOrNull()
-                            val valid = Rules.isValidDisplayName(displayName) &&
-                                Rules.isValidUsername(username) &&
-                                Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(email) &&
-                                Regex("^\\+[1-9][0-9]{7,14}$").matches(phone) &&
-                                parsedDate != null &&
-                                !parsedDate.isAfter(LocalDate.now()) &&
-                                !parsedDate.isBefore(LocalDate.now().minusYears(120)) &&
-                                Rules.isValidPassword(password) &&
-                                password == confirmPassword
-                            if (!valid) {
-                                feedback = "راجع الاسم واسم المستخدم والبريد والهاتف وتاريخ الميلاد وكلمتي المرور."
-                                feedbackSuccess = false
-                            } else {
-                                busy = true
-                                feedback = ""
-                                scope.launch {
-                                    try {
+                            if (signupVerificationPending) {
+                                if (signupCode.length != 6) {
+                                    feedback = "أدخل رمز التأكيد المكوّن من 6 أرقام."
+                                    feedbackSuccess = false
+                                } else {
+                                    busy = true
+                                    feedback = ""
+                                    scope.launch {
                                         try {
-                                            container.online.register(endpoint, username, displayName, password, email, phone, birthDate)
+                                            container.online.confirmSignupEmail(endpoint, email, signupCode, username)
+                                            container.prefs.createProfile(displayName.trim(), username.trim(), container.prefs.bio)
+                                            onComplete()
                                         } catch (e: Exception) {
-                                            if (!container.prefs.loggedIn || !container.prefs.accountUsername.equals(username, ignoreCase = true)) throw e
+                                            showError(e)
+                                        } finally {
+                                            busy = false
                                         }
-                                        runCatching { container.online.requestEmailVerification() }
-                                        container.prefs.createProfile(displayName.trim(), username.trim(), container.prefs.bio)
-                                        onComplete()
-                                    } catch (e: Exception) {
-                                        showError(e)
-                                    } finally {
-                                        busy = false
+                                    }
+                                }
+                            } else {
+                                val parsedDate = runCatching { LocalDate.parse(birthDate) }.getOrNull()
+                                val valid = Rules.isValidDisplayName(displayName) &&
+                                    Rules.isValidUsername(username) &&
+                                    Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(email) &&
+                                    Regex("^\\+[1-9][0-9]{7,14}$").matches(phone) &&
+                                    parsedDate != null &&
+                                    !parsedDate.isAfter(LocalDate.now()) &&
+                                    !parsedDate.isBefore(LocalDate.now().minusYears(120)) &&
+                                    Rules.isValidPassword(password) &&
+                                    password == confirmPassword
+                                if (!valid) {
+                                    feedback = "راجع الاسم واسم المستخدم والبريد والهاتف وتاريخ الميلاد وكلمتي المرور."
+                                    feedbackSuccess = false
+                                } else {
+                                    busy = true
+                                    feedback = ""
+                                    scope.launch {
+                                        try {
+                                            val authenticated = container.online.register(
+                                                endpoint, username, displayName, password, email, phone, birthDate,
+                                            )
+                                            if (authenticated) {
+                                                container.prefs.createProfile(displayName.trim(), username.trim(), container.prefs.bio)
+                                                onComplete()
+                                            } else {
+                                                signupVerificationPending = true
+                                                signupCode = ""
+                                                feedback = "أرسلنا رمزًا إلى بريدك. أدخله هنا لإكمال إنشاء الحساب."
+                                                feedbackSuccess = true
+                                            }
+                                        } catch (e: Exception) {
+                                            showError(e)
+                                        } finally {
+                                            busy = false
+                                        }
                                     }
                                 }
                             }
                         },
                         modifier = Modifier.fillMaxWidth(),
-                    ) { Text(if (busy) "جارٍ إنشاء الحساب…" else "إنشاء الحساب") }
+                    ) { Text(if (busy) "جارٍ إنشاء الحساب…" else if (signupVerificationPending) "تأكيد البريد وإنشاء الحساب" else "إنشاء الحساب") }
                     TextButton(
-                        onClick = { page = "login"; feedback = ""; password = ""; confirmPassword = "" },
+                        onClick = {
+                            page = "login"; feedback = ""; password = ""; confirmPassword = ""
+                            signupVerificationPending = false; signupCode = ""
+                        },
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("عندك حساب؟ سجّل الدخول") }
                 }
