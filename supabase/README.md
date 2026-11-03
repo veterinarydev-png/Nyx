@@ -47,7 +47,7 @@ The app already supports the build-time override `NYX_SUPABASE_API_BASE_URL`. Fo
 
 `https://ojvqriovedmweitvooxz.supabase.co/functions/v1/nyx-api`
 
-The Android app sends the public publishable key only when the request host matches this Supabase project. The publishable key is not a service secret. Do not put any Supabase secret/service-role key in Android or Git.
+The manual GitHub Actions workflow `.github/workflows/supabase-staging.yml` builds a separate debug APK pointed at this Supabase project; it does not change the production default. The Android app sends the public publishable key only when the request host matches this Supabase project. The publishable key is not a service secret. Do not put any Supabase secret/service-role key in Android or Git.
 
 **Do not set the override for the production release until the cutover checklist passes.** Cloudflare Worker, D1 and R2 remain intact and are the rollback source.
 
