@@ -79,9 +79,9 @@
 - 28 public tables; all 28 with RLS.
 - 92 RLS policies; 9 Realtime tables; 2 private Storage buckets.
 - 11 applied migrations; Security Advisor: no findings.
-- Edge Functions: `nyx-auth` v5 ACTIVE, `nyx-api` v5 ACTIVE, `nyx-admin` v5 ACTIVE.
+- Edge Functions: `nyx-auth` v5 ACTIVE, `nyx-api` v6 ACTIVE, `nyx-admin` v6 ACTIVE.
 - Auth users/profiles/import runs: zero. No migration has taken place.
-- Cloudflare Worker/D1 remain Nyx production and Android has not been switched; a build-time option is prepared but unset.
+- Cloudflare Worker/D1 remain Nyx production and Android has not been switched; a build-time option is prepared but unset. Super Admin private media reads require a reason and are served through short-lived signed URLs.
 - SMTP, MFA for initial Super Admin, Google OAuth, SMS provider, and Firebase/FCM still require owner/provider configuration and real tests.
 - D1 inventory: 2 accounts (1 Super Admin + 1 user), 1 conversation, 4 messages, 12 events, 3 session/token rows, 1 push device, 1 audit row. Both users lack email/phone/Google identities, so account re-claim and new passwords are required.
 - Detailed plan: [docs/16-supabase-data-migration-plan-ar.md](./16-supabase-data-migration-plan-ar.md).

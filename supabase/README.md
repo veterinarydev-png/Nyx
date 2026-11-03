@@ -13,7 +13,7 @@
 - 9 tables in Realtime.
 - 2 private Storage buckets: `nyx-media` and `nyx-private-evidence`.
 - 12 migrations applied. Security Advisor currently returns no findings.
-- Edge Functions: `nyx-auth` ACTIVE v5; `nyx-api` ACTIVE v5; `nyx-admin` ACTIVE v5.
+- Edge Functions: `nyx-auth` ACTIVE v5; `nyx-api` ACTIVE v6; `nyx-admin` ACTIVE v6.
 - Generated database types refreshed in `database.types.ts`.
 
 **No production data has been moved.** Auth users, profiles, legacy ID map and import run rows are all still zero. Android still uses Cloudflare as its default and Cloudflare D1/Worker have not been changed. The Android client now has an optional build-time `NYX_SUPABASE_API_BASE_URL` (full function base `https://ojvqriovedmweitvooxz.supabase.co/functions/v1/nyx-api`) and sends the Supabase publishable key only to that project's host. Leave this variable unset until cutover is approved.
