@@ -320,6 +320,49 @@ async function login(req: Request, body: Record<string, unknown>, db: SupabaseCl
     user: safeUser(profile),
   });
 }
+
+async function refreshSession(req: Request, body: Record<string, unknown>, db: SupabaseClient) {
+  const refreshToken = requiredText(body.refresh_token, "refresh_token", 20, 8192);
+  const auth = publicClient();
+  const { data, error } = await auth.auth.refreshSession({ refresh_token: refreshToken });
+  if (error || !data.user || !data.session) throw new HttpError(401, "refresh token is invalid or expired");
+
+  const claims = getJwtClaims(data.session.access_token);
+  const sessionId = typeof claims.session_id === "string" ? claims.session_id : "";
+  if (!sessionId) throw new HttpError(401, "refreshed session id is missing");
+
+  // A refresh token must never resurrect a device session revoked by the user or Super Admin.
+  const { data: currentSession, error: sessionError } = await db.from("user_sessions")
+    .select("session_id,device_name,platform").eq("session_id", sessionId)
+    .eq("user_id", data.user.id).is("revoked_at", null)
+    .gt("expires_at", new Date().toISOString()).maybeSingle();
+  if (sessionError || !currentSession) {
+    await auth.auth.signOut({ scope: "local" });
+    throw new HttpError(401, "device session has been revoked or expired");
+  }
+  const { data: profile, error: profileError } = await db.from("profiles")
+    .select("id,username,display_name,email,phone_e164,birth_date,role,account_status")
+    .eq("id", data.user.id).maybeSingle();
+  if (profileError || !profile || profile.account_status !== "active") {
+    await auth.auth.signOut({ scope: "local" });
+    throw new HttpError(403, "account is unavailable");
+  }
+  await storeSession(
+    db, req, data.session as SessionResult,
+    currentSession.device_name || "Android device",
+    currentSession.platform || "android",
+  );
+  await recordSessionActivity(db, req, {
+    user: data.user, profile, token: data.session.access_token, sessionId,
+  } as Awaited<ReturnType<typeof getActor>>);
+  return json({
+    token: data.session.access_token,
+    refresh_token: data.session.refresh_token,
+    expires_at: (data.session.expires_at || Math.floor(Date.now() / 1000) + data.session.expires_in) * 1000,
+    user: safeUser(profile),
+  });
+}
+
 async function googleSignIn(req: Request, body: Record<string, unknown>, db: SupabaseClient) {
   const idToken = requiredText(body.id_token, "Google ID token", 100, 8192);
   const auth = publicClient();
@@ -534,6 +577,7 @@ async function main(req: Request): Promise<Response> {
   try {
     if (req.method === "POST" && url.pathname === "/v1/register") return await register(req, await readJson(req), db);
     if (req.method === "POST" && url.pathname === "/v1/login") return await login(req, await readJson(req), db);
+    if (req.method === "POST" && url.pathname === "/v1/refresh") return await refreshSession(req, await readJson(req), db);
     if (req.method === "POST" && url.pathname === "/v1/auth/google") return await googleSignIn(req, await readJson(req), db);
     if (req.method === "POST" && url.pathname === "/v1/password/reset-request") return await requestPasswordReset(await readJson(req), db);
     if (req.method === "POST" && url.pathname === "/v1/password/reset") return await completePasswordReset(await readJson(req), db);
