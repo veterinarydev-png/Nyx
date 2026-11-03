@@ -107,6 +107,186 @@ async function forwardAuth(req: Request, url: URL): Promise<Response> {
   return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
 }
 
+
+function isAdminRoute(method: string, path: string): boolean {
+  return path === "/v1/admin" || path.startsWith("/v1/admin/") ||
+    path === "/v1/admins" || /^\/v1\/admins\/[0-9a-f-]{36}$/.test(path);
+}
+
+async function forwardAdmin(req: Request, url: URL): Promise<Response> {
+  const method = req.method;
+  const path = url.pathname;
+  let payload: Record<string, unknown> = {};
+  if (!["GET", "HEAD", "DELETE"].includes(method)) {
+    try {
+      const raw = await req.text();
+      if (new TextEncoder().encode(raw).length > 24576) return json({ error: "request body too large" }, 413);
+      if (raw.trim()) {
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("object body required");
+        payload = parsed;
+      }
+    } catch { return json({ error: "invalid JSON body" }, 400); }
+  }
+
+  let action = "";
+  const body: Record<string, unknown> = { ...payload };
+  let needsExplicitReason = false;
+  let targetId: string | null = null;
+  let match: RegExpExecArray | null = null;
+
+  if (method === "GET" && path === "/v1/admin/stats") action = "stats";
+  else if (method === "GET" && path === "/v1/admin/overview") action = "overview";
+  else if (method === "GET" && path === "/v1/admin/reports") { action = "list_reports"; body.status = url.searchParams.get("status") || undefined; }
+  else if (method === "GET" && path === "/v1/admin/users") { action = "list_users"; body.query = url.searchParams.get("q") || undefined; }
+  else if (method === "GET" && path === "/v1/admin/groups") action = "list_groups";
+  else if (method === "GET" && path === "/v1/admin/audit") action = "read_audit";
+  else if (method === "GET" && path === "/v1/admin/admins") action = "list_admins";
+  else if (method === "GET" && path === "/v1/admin/parent-links") action = "parent_links";
+  else if (method === "GET" && path === "/v1/admin/sessions") {
+    action = "list_active_sessions";
+    body.query = url.searchParams.get("q") || undefined;
+    body.limit = 250;
+  }
+  else if (method === "POST" && path === "/v1/admin/bootstrap") {
+    return json({ error: "Supabase owner bootstrap is intentionally closed. Create and verify the owner Auth account, enroll MFA, then provision the first Super Admin through the controlled owner setup procedure." }, 409);
+  }
+  else if ((match = /^\/v1\/admin\/reports\/([0-9a-f-]{36})\/context$/.exec(path)) && method === "GET") {
+    action = "report_context"; body.report_id = match[1]; needsExplicitReason = true;
+  }
+  else if ((match = /^\/v1\/admin\/reports\/([0-9a-f-]{36})\/resolve$/.exec(path)) && method === "POST") {
+    action = "resolve_report"; body.report_id = match[1];
+  }
+  else if ((match = /^\/v1\/admin\/users\/([0-9a-f-]{36})\/status$/.exec(path)) && method === "PUT") {
+    action = "set_user_status"; body.user_id = match[1];
+  }
+  else if ((match = /^\/v1\/admin\/users\/([0-9a-f-]{36})\/conversations$/.exec(path)) && method === "GET") {
+    action = "list_conversations"; body.user_id = match[1]; needsExplicitReason = true;
+  }
+  else if ((match = /^\/v1\/admin\/users\/([0-9a-f-]{36})\/sessions$/.exec(path)) && method === "DELETE") {
+    action = "revoke_user_sessions"; body.user_id = match[1];
+  }
+  else if ((match = /^\/v1\/admin\/users\/([0-9a-f-]{36})\/recovery$/.exec(path)) && method === "DELETE") {
+    action = "invalidate_recovery_code"; body.user_id = match[1];
+  }
+  else if ((match = /^\/v1\/admin\/users\/([0-9a-f-]{36})$/.exec(path)) && method === "GET") {
+    action = "user_detail"; body.user_id = match[1]; needsExplicitReason = true;
+  }
+  else if ((match = /^\/v1\/admin\/conversations\/([0-9a-f-]{36})\/messages$/.exec(path)) && method === "GET") {
+    action = "conversation_messages"; body.conversation_id = match[1]; needsExplicitReason = true;
+  }
+  else if ((match = /^\/v1\/admin\/groups\/([0-9a-f-]{36})\/messages$/.exec(path)) && method === "GET") {
+    action = "group_messages"; body.group_id = match[1]; needsExplicitReason = true;
+  }
+  else if ((match = /^\/v1\/admin\/groups\/([0-9a-f-]{36})\/members$/.exec(path)) && method === "GET") {
+    action = "group_members"; body.group_id = match[1]; needsExplicitReason = true;
+  }
+  else if ((match = /^\/v1\/admin\/groups\/([0-9a-f-]{36})$/.exec(path)) && method === "DELETE") {
+    action = "delete_group"; body.group_id = match[1];
+  }
+  else if ((match = /^\/v1\/admin\/sessions\/([0-9a-f-]{32,36})$/.exec(path)) && method === "DELETE") {
+    action = "revoke_session"; body.session_id = match[1];
+  }
+  else if ((match = /^\/v1\/admin\/parent-links\/([0-9a-f-]{36})\/verify$/.exec(path)) && method === "POST") {
+    action = "verify_parent_link"; body.link_id = match[1];
+  }
+  else if (method === "POST" && path === "/v1/admins") action = "create_admin";
+  else if ((match = /^\/v1\/admins\/([0-9a-f-]{36})$/.exec(path)) && method === "PUT") {
+    action = "update_admin"; body.user_id = match[1];
+  }
+  else if ((match = /^\/v1\/admins\/([0-9a-f-]{36})$/.exec(path)) && method === "DELETE") {
+    action = "delete_admin"; body.user_id = match[1];
+  }
+  else return json({ error: "admin route not found" }, 404);
+
+  const reasonFromRequest = typeof payload.reason === "string" ? payload.reason : (url.searchParams.get("reason") || "");
+  if (needsExplicitReason && reasonFromRequest.trim().length < 8) {
+    return json({ error: "اكتب سبب الاطلاع في خانة سبب مراجعة البيانات الحساسة أولًا." }, 400);
+  }
+  const routineReasons: Record<string, string> = {
+    stats: "Routine review of the Nyx administration dashboard.",
+    overview: "Review of system overview from the Super Admin security console.",
+    list_reports: "Review of reports submitted to Nyx moderation.",
+    list_users: "Routine account management from the Nyx admin console.",
+    list_groups: "Routine group management from the Nyx admin console.",
+    read_audit: "Review of the Nyx administrative audit trail.",
+    list_admins: "Review of administrator roles and assigned capabilities.",
+    parent_links: "Review of pending guardian verification records.",
+    list_active_sessions: "Review of active device sessions in the Super Admin security console.",
+    resolve_report: "Moderation decision on a submitted Nyx report.",
+    set_user_status: "Account status management under Nyx moderation policy.",
+    delete_group: "Group management action requested from the Nyx admin console.",
+    create_admin: "Super Admin initiated a new administrator invitation.",
+    update_admin: "Super Admin updated administrator capabilities or status.",
+    delete_admin: "Super Admin removed an ordinary administrator role.",
+    verify_parent_link: "Super Admin recorded the result of reviewing guardian verification documents.",
+    revoke_session: "Super Admin revoked a selected device session.",
+    revoke_user_sessions: "Super Admin revoked all device sessions for the selected account.",
+    invalidate_recovery_code: "Super Admin invalidated the selected account recovery credential.",
+  };
+  body.action = action;
+  body.reason = reasonFromRequest.trim() || routineReasons[action] || "Nyx administrator operation requested from the admin console.";
+
+  const headers = new Headers();
+  const authorization = req.headers.get("Authorization");
+  if (authorization) headers.set("Authorization", authorization);
+  headers.set("apikey", publicApiKey());
+  headers.set("Content-Type", "application/json");
+  headers.set("Accept", "application/json");
+  const requestId = req.headers.get("x-request-id");
+  if (requestId) headers.set("x-request-id", requestId);
+
+  let upstream: Response;
+  try {
+    upstream = await fetch(supabaseUrl() + "/functions/v1/nyx-admin", {
+      method: "POST", headers, body: JSON.stringify(body), redirect: "manual",
+    });
+  } catch {
+    return json({ error: "admin backend is temporarily unavailable" }, 503);
+  }
+  const rawResponse = await upstream.text();
+  let envelope: any = {};
+  try { envelope = rawResponse ? JSON.parse(rawResponse) : {}; }
+  catch { return json({ error: "invalid admin backend response" }, 502); }
+  if (!upstream.ok) return json(envelope, upstream.status);
+  const result = envelope.result || {};
+
+  if (action === "read_audit") {
+    const actionRows = (result.admin_actions || []).map((e: any) => ({
+      action: e.action, entity_type: e.entity_type, entity_id: e.entity_id,
+      actor_id: e.actor_id, created_at: e.created_at, details: e.details,
+    }));
+    const accessRows = (result.sensitive_accesses || []).map((e: any) => ({
+      action: e.action, entity_type: e.resource_type, entity_id: e.resource_id,
+      actor_id: e.actor_id, created_at: e.created_at, reason: e.reason,
+    }));
+    return json({ events: [...actionRows, ...accessRows].sort((a, b) =>
+      String(b.created_at || "").localeCompare(String(a.created_at || ""))) });
+  }
+  if (action === "report_context") {
+    const evidence = result.preserved_evidence || {};
+    const message = result.current_message || {};
+    return json({
+      report: result.report || {},
+      context: {
+        sender_username: evidence.sender_username || message.sender_username || "",
+        body: evidence.body || message.body || "",
+        media_id: evidence.media_id || message.media_id || "",
+        captured_at: evidence.captured_at || null,
+      },
+    });
+  }
+  if (action === "list_active_sessions") {
+    return json({ sessions: (result.sessions || []).map((s: any) => ({
+      ...s, username: s.profiles?.username || "", display_name: s.profiles?.display_name || "",
+    })) });
+  }
+  if (action === "revoke_user_sessions") {
+    return json({ revoked: result.revoked_count || 0, user_id: result.user_id });
+  }
+  return json(result);
+}
+
 function dbClient(): SupabaseClient {
   return createClient(supabaseUrl(), secretKey(), {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
@@ -913,6 +1093,10 @@ async function main(req: Request): Promise<Response> {
   if (isAuthRoute(url.pathname)) {
     try { return await forwardAuth(req, url); }
     catch (e) { return json({ error: e instanceof HttpError ? e.message : "authentication service unavailable" }, e instanceof HttpError ? e.status : 503); }
+  }
+  if (isAdminRoute(req.method, url.pathname)) {
+    try { return await forwardAdmin(req, url); }
+    catch (e) { return json({ error: e instanceof HttpError ? e.message : "admin service unavailable" }, e instanceof HttpError ? e.status : 503); }
   }
   let db: SupabaseClient;
   try { db = dbClient(); }
