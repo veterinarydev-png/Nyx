@@ -1,3 +1,5 @@
+> **تحديث الحالة — 3 نوفمبر 2026:** تم لاحقًا توصيل المشروع الحالي `ojvqriovedmweitvooxz` (منظمة `llbtfjontmndiooelyhq`، `eu-west-1`) وتطبيق 8 migrations. قاعدة البيانات الآن بها 26 جدولًا، وRLS على جميعها، و90 policy، و9 جداول Realtime، و2 private Storage buckets. تم نشر Edge Functions الثلاث `nyx-auth`, `nyx-api`, `nyx-admin` وحالتها ACTIVE. أصبحت فقرات هذا المستند التي تقول إن المشروع لم يُنشأ أو إن migrations لم تُطبق ملاحظات تاريخية من مرحلة سابقة وليست الحالة الفعلية الحالية. Android ما زال يستخدم Cloudflare، ولم يتم نقل بيانات D1/R2 أو تحويل الإنتاج بعد. راجع [supabase/README.md](../supabase/README.md) للحالة الدقيقة والمتطلبات الخارجية المتبقية.
+
 # Nyx Supabase backend migration — status and rollout
 
 ## Decision
