@@ -612,7 +612,19 @@ async function main(req: Request): Promise<Response> {
     const actor = await getActor(req, db);
     if (req.method === "GET" && url.pathname === "/v1/me") {
       await recordSessionActivity(db, req, actor);
-      return json({ ...safeUser(actor.profile), capabilities: [], email_verified: Boolean(actor.profile.email_verified_at), phone_verified: Boolean(actor.profile.phone_verified_at) });
+      let capabilities: string[] = [];
+      if (actor.profile.role === "admin") {
+        const { data: adminProfile, error: adminError } = await db.from("admin_profiles")
+          .select("capabilities,active").eq("user_id", actor.profile.id).maybeSingle();
+        if (adminError) throw new HttpError(503, "administrator capabilities could not be loaded");
+        if (adminProfile?.active && Array.isArray(adminProfile.capabilities)) {
+          capabilities = adminProfile.capabilities.filter((value: unknown): value is string =>
+            typeof value === "string" && ["review_reports","manage_users","manage_groups"].includes(value));
+        }
+      } else if (actor.profile.role === "super_admin") {
+        capabilities = ["review_reports","manage_users","manage_groups"];
+      }
+      return json({ ...safeUser(actor.profile), capabilities, email_verified: Boolean(actor.profile.email_verified_at), phone_verified: Boolean(actor.profile.phone_verified_at) });
     }
     if (req.method === "PUT" && url.pathname === "/v1/me/profile") return await updateOwnProfile(req, await readJson(req), db, actor);
     if (req.method === "POST" && url.pathname === "/v1/email/verification/request") return await emailVerificationRequest(await readJson(req), actor, db, req);
