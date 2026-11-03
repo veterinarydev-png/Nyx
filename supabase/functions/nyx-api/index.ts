@@ -697,10 +697,13 @@ async function listStories(db: SupabaseClient, actor: Actor) {
     .select("id,user_id,body,created_at,expires_at,profiles(username,display_name)")
     .in("user_id", [actor.id, ...peers]).gt("expires_at", now).order("created_at", { ascending: false }).limit(200);
   if (error) throw new HttpError(500, "stories could not be loaded");
-  return json({ stories: (data || []).map(x => ({
-    ...x, username: x.profiles?.username, display_name: x.profiles?.display_name, is_mine: x.user_id === actor.id,
-    created_at: Date.parse(x.created_at), expires_at: Date.parse(x.expires_at),
-  })) });
+  return json({ stories: (data || []).map(x => {
+    const profile = Array.isArray(x.profiles) ? x.profiles[0] : x.profiles;
+    return {
+      ...x, username: profile?.username, display_name: profile?.display_name, is_mine: x.user_id === actor.id,
+      created_at: Date.parse(x.created_at), expires_at: Date.parse(x.expires_at),
+    };
+  }) });
 }
 async function createStory(req: Request, db: SupabaseClient, actor: Actor) {
   const body = await readJson(req);
@@ -789,10 +792,13 @@ async function locationShareList(url: URL, db: SupabaseClient, actor: Actor) {
     .eq("scope_type", scopeType).eq("scope_id", scopeId).is("stopped_at", null)
     .gt("expires_at", new Date().toISOString()).order("created_at", { ascending: false }).limit(20);
   if (error) throw new HttpError(500, "location shares could not be loaded");
-  return json({ shares: (data || []).map(x => ({
-    ...x, username: x.profiles?.username, display_name: x.profiles?.display_name,
-    created_at: Date.parse(x.created_at), updated_at: Date.parse(x.updated_at), expires_at: Date.parse(x.expires_at),
-  })) });
+  return json({ shares: (data || []).map(x => {
+    const profile = Array.isArray(x.profiles) ? x.profiles[0] : x.profiles;
+    return {
+      ...x, username: profile?.username, display_name: profile?.display_name,
+      created_at: Date.parse(x.created_at), updated_at: Date.parse(x.updated_at), expires_at: Date.parse(x.expires_at),
+    };
+  }) });
 }
 async function locationShareUpdate(req: Request, db: SupabaseClient, actor: Actor, shareId: string) {
   const body = await readJson(req);
