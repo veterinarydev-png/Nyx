@@ -350,6 +350,66 @@ async function securityEvents(db: SupabaseClient, uid: string, body: Record<stri
   if (error) throw new HttpError(500, "failed to load security events");
   return { events: data || [] };
 }
+
+async function activeSessions(db: SupabaseClient, body: Record<string, unknown>) {
+  const limit = numberValue(body.limit, 100, 1, 500);
+  const qText = optionalText(body.query, 60);
+  let query = db.from("user_sessions")
+    .select("session_id,user_id,device_name,platform,created_at,last_seen_at,expires_at,revoked_at,profiles(username,display_name,role,account_status)")
+    .is("revoked_at", null)
+    .gt("expires_at", new Date().toISOString())
+    .order("last_seen_at", { ascending: false })
+    .limit(limit);
+  if (body.user_id) query = query.eq("user_id", uuid(body.user_id, "user_id"));
+  const { data, error } = await query;
+  if (error) throw new HttpError(500, "failed to list active device sessions");
+  const filtered = qText
+    ? (data || []).filter((s: any) =>
+        String(s.profiles?.username || "").toLowerCase().includes(qText.toLowerCase()) ||
+        String(s.device_name || "").toLowerCase().includes(qText.toLowerCase()))
+    : (data || []);
+  return { sessions: filtered };
+}
+
+async function revokeDeviceSession(db: SupabaseClient, actor: Profile, sessionId: string) {
+  const { data: session, error: readError } = await db.from("user_sessions")
+    .select("session_id,user_id,device_name,platform").eq("session_id", sessionId).maybeSingle();
+  if (readError || !session) throw new HttpError(404, "device session not found");
+  const { data: target, error: targetError } = await db.from("profiles")
+    .select("id,role").eq("id", session.user_id).maybeSingle();
+  if (targetError || !target) throw new HttpError(404, "session owner not found");
+  if (target.role === "super_admin" && target.id !== actor.id) {
+    throw new HttpError(403, "a Super Admin cannot revoke another Super Admin's device session");
+  }
+  const { error } = await db.from("user_sessions")
+    .update({ revoked_at: new Date().toISOString() }).eq("session_id", sessionId).is("revoked_at", null);
+  if (error) throw new HttpError(500, "device session revocation failed");
+  return { session_id: sessionId, user_id: session.user_id, revoked: true };
+}
+
+async function revokeAllUserSessions(db: SupabaseClient, actor: Profile, userId: string) {
+  const { data: target, error: targetError } = await db.from("profiles").select("id,role")
+    .eq("id", userId).maybeSingle();
+  if (targetError || !target) throw new HttpError(404, "user not found");
+  if (target.role === "super_admin" && target.id !== actor.id) {
+    throw new HttpError(403, "a Super Admin cannot revoke another Super Admin's device sessions");
+  }
+  const { data, error } = await db.from("user_sessions")
+    .update({ revoked_at: new Date().toISOString() }, { count: "exact" })
+    .eq("user_id", userId).is("revoked_at", null).select("session_id");
+  if (error) throw new HttpError(500, "device sessions could not be revoked");
+  return { user_id: userId, revoked_count: (data || []).length };
+}
+
+async function invalidateRecoveryCode(db: SupabaseClient, userId: string) {
+  const { data: target, error: targetError } = await db.from("profiles").select("id")
+    .eq("id", userId).maybeSingle();
+  if (targetError || !target) throw new HttpError(404, "user not found");
+  const { data, error } = await db.from("account_recovery_credentials")
+    .delete().eq("user_id", userId).select("user_id");
+  if (error) throw new HttpError(500, "recovery credential could not be invalidated");
+  return { user_id: userId, invalidated: (data || []).length > 0 };
+}
 async function parentLinks(db: SupabaseClient) {
   const [links, evidence] = await Promise.all([
     db.from("parent_links").select("*").order("created_at", { ascending: false }).limit(200),
@@ -427,6 +487,9 @@ function auditResource(action: string, body: Record<string, unknown>) {
     set_user_status: { type: "user", field: "user_id", target: true },
     assign_role: { type: "user", field: "user_id", target: true },
     user_security_events: { type: "user_security_events", field: "user_id", target: true },
+    revoke_user_sessions: { type: "user_sessions", field: "user_id", target: true },
+    invalidate_recovery_code: { type: "recovery_credential", field: "user_id", target: true },
+    revoke_session: { type: "session", field: "session_id" },
     list_conversations: { type: "conversations", field: "user_id", target: true },
     conversation_messages: { type: "conversation", field: "conversation_id" },
     group_detail: { type: "group", field: "group_id" },
@@ -445,6 +508,7 @@ function auditResource(action: string, body: Record<string, unknown>) {
       : action === "parent_links" ? "parent_links"
       : action === "list_admins" ? "admins"
       : action === "read_audit" ? "audit"
+      : action === "list_active_sessions" ? "sessions"
       : "system";
     return { type, id: String(body.query || "all"), target: null as string | null };
   }
@@ -554,6 +618,29 @@ async function main(req: Request): Promise<Response> {
       case "user_security_events": {
         superOnly(actor); const uid = idValue(body.user_id, "user_id");
         result = await securityEvents(db, uid, body); break;
+      }
+
+      case "list_active_sessions":
+        superOnly(actor); result = await activeSessions(db, body); break;
+      case "revoke_session": {
+        superOnly(actor); const sid = textValue(body.session_id, "session_id", 1, 128);
+        result = await revokeDeviceSession(db, actor, sid);
+        await auditMutation(db, actor, "revoke_device_session", "session", sid);
+        break;
+      }
+      case "revoke_user_sessions": {
+        superOnly(actor); const uid = idValue(body.user_id, "user_id");
+        targetUserId = uid; resourceType = "user_sessions"; resourceId = uid;
+        result = await revokeAllUserSessions(db, actor, uid);
+        await auditMutation(db, actor, "revoke_user_sessions", "user", uid, { revoked_count: (result as any).revoked_count });
+        break;
+      }
+      case "invalidate_recovery_code": {
+        superOnly(actor); const uid = idValue(body.user_id, "user_id");
+        targetUserId = uid; resourceType = "recovery_credential"; resourceId = uid;
+        result = await invalidateRecoveryCode(db, uid);
+        await auditMutation(db, actor, "invalidate_recovery_code", "user", uid, { invalidated: (result as any).invalidated });
+        break;
       }
       case "parent_links":
         superOnly(actor); result = await parentLinks(db); break;
