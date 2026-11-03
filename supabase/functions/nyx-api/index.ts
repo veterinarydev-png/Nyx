@@ -1209,6 +1209,18 @@ async function main(req: Request): Promise<Response> {
     if (req.method === "POST" && path === "/v1/reports") return await createReport(req, db, actor);
 
     if (req.method === "POST" && path === "/v1/parent-links") return await createParentLink(req, db, actor);
+    // These high-sensitivity routes stay explicitly unavailable until the consent, TURN
+    // provider, and guardian-access audit implementation is deployed and configured.
+    if (req.method === "GET" && (
+      path === "/v1/parent-live/requests" ||
+      path === "/v1/parent-live/sessions" ||
+      path === "/v1/parent-live/ice-config"
+    )) {
+      return json({ error: "parental live media is not configured; no camera or microphone session can start" }, 503);
+    }
+    if (req.method === "GET" && /^\/v1\/parent-links\/[0-9a-f-]{36}\/children\/[0-9a-f-]{36}\/(conversations|groups)(?:\/[0-9a-f-]{36}\/messages)?$/.test(path)) {
+      return json({ error: "guardian access to child conversations is disabled until audited consent views are enabled" }, 503);
+    }
     if (req.method === "GET" && path === "/v1/parent-links") return await listParentLinks(db, actor);
     if (req.method === "POST" && parentRespond) return await respondParentLink(req, db, actor, parentRespond[1]);
     if (req.method === "POST" && parentEvidence) return await uploadParentEvidence(req, url, db, actor, parentEvidence[1]);
