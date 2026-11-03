@@ -933,7 +933,18 @@ async function downloadMedia(db: SupabaseClient, actor: Actor, mediaId: string) 
 
 async function createParentLink(req: Request, db: SupabaseClient, actor: Actor) {
   const body = await readJson(req);
-  const childId = idValue(body.child_id, "child_id");
+  let childId = "";
+  if (typeof body.child_id === "string" && body.child_id.trim()) {
+    childId = idValue(body.child_id, "child_id");
+  } else {
+    const username = text(body.child_username, "child_username", 3, 20);
+    if (!USERNAME.test(username)) throw new HttpError(400, "invalid child username");
+    const { data: child, error: lookupError } = await db.from("profiles")
+      .select("id,account_status").ilike("username", username).maybeSingle();
+    if (lookupError) throw new HttpError(503, "child account lookup failed");
+    if (!child || child.account_status !== "active") throw new HttpError(404, "child account not found");
+    childId = child.id;
+  }
   if (childId === actor.id) throw new HttpError(400, "guardian and child must be different accounts");
   await peerProfile(db, childId);
   const { data, error } = await db.from("parent_links").insert({
@@ -947,7 +958,19 @@ async function listParentLinks(db: SupabaseClient, actor: Actor) {
   const { data, error } = await db.from("parent_links").select("*")
     .or("guardian_id.eq." + actor.id + ",child_id.eq." + actor.id).order("created_at", { ascending: false }).limit(100);
   if (error) throw new HttpError(500, "parent links could not be loaded");
-  return json({ links: data || [] });
+  const ids = [...new Set((data || []).flatMap(link => [link.guardian_id, link.child_id]))];
+  const { data: profiles, error: profileError } = ids.length
+    ? await db.from("profiles").select("id,username,display_name").in("id", ids)
+    : { data: [], error: null };
+  if (profileError) throw new HttpError(500, "parent link profiles could not be loaded");
+  const byId = new Map((profiles || []).map(profile => [profile.id, profile]));
+  return json({ links: (data || []).map(link => ({
+    ...link,
+    guardian_username: byId.get(link.guardian_id)?.username || "",
+    guardian_display_name: byId.get(link.guardian_id)?.display_name || "",
+    child_username: byId.get(link.child_id)?.username || "",
+    child_display_name: byId.get(link.child_id)?.display_name || "",
+  })) });
 }
 async function respondParentLink(req: Request, db: SupabaseClient, actor: Actor, linkId: string) {
   const body = await readJson(req);
