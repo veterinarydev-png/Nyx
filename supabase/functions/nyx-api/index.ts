@@ -69,6 +69,44 @@ function secretKey(): string {
   } catch { /* no-op */ }
   throw new HttpError(503, "server-side database credentials are unavailable");
 }
+
+function publicApiKey(): string {
+  if (Deno.env.get("SUPABASE_ANON_KEY")) return Deno.env.get("SUPABASE_ANON_KEY")!;
+  try {
+    const keys = JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") || "{}");
+    if (typeof keys.default === "string") return keys.default;
+  } catch { /* no-op */ }
+  throw new HttpError(503, "Supabase publishable key is unavailable");
+}
+
+function isAuthRoute(path: string): boolean {
+  return [
+    "/v1/register", "/v1/login", "/v1/refresh", "/v1/auth/google",
+    "/v1/password/reset-request", "/v1/password/reset", "/v1/recover",
+    "/v1/me", "/v1/me/profile", "/v1/email/verification/request",
+    "/v1/email/verification/confirm", "/v1/recovery-code",
+    "/v1/sessions", "/v1/sessions/revoke-others", "/v1/logout", "/v1/logout-all",
+  ].includes(path) || /^\/v1\/sessions\/[0-9a-f-]{32,36}$/.test(path);
+}
+
+async function forwardAuth(req: Request, url: URL): Promise<Response> {
+  const target = supabaseUrl() + "/functions/v1/nyx-auth" + url.pathname + url.search;
+  const headers = new Headers(req.headers);
+  headers.set("apikey", publicApiKey());
+  headers.delete("host");
+  headers.delete("content-length");
+  const body = ["GET", "HEAD"].includes(req.method) ? undefined : await req.arrayBuffer();
+  const upstream = await fetch(target, {
+    method: req.method, headers, body, redirect: "manual",
+  });
+  const responseHeaders = new Headers(upstream.headers);
+  responseHeaders.set("Cache-Control", "no-store");
+  responseHeaders.set("Access-Control-Allow-Origin", "*");
+  responseHeaders.set("Access-Control-Allow-Headers", "authorization, apikey, content-type, x-client-info, x-file-name, x-request-id");
+  responseHeaders.set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+  return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+}
+
 function dbClient(): SupabaseClient {
   return createClient(supabaseUrl(), secretKey(), {
     auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
@@ -872,6 +910,10 @@ async function main(req: Request): Promise<Response> {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const url = new URL(req.url);
   if ((url.pathname === "/" || url.pathname === "/health") && req.method === "GET") return json({ ok: true, name: "nyx-api", version: 1 });
+  if (isAuthRoute(url.pathname)) {
+    try { return await forwardAuth(req, url); }
+    catch (e) { return json({ error: e instanceof HttpError ? e.message : "authentication service unavailable" }, e instanceof HttpError ? e.status : 503); }
+  }
   let db: SupabaseClient;
   try { db = dbClient(); }
   catch (e) { return json({ error: e instanceof HttpError ? e.message : "server configuration error" }, e instanceof HttpError ? e.status : 503); }
