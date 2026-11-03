@@ -75,3 +75,24 @@ The available Supabase connector does not expose secret-management or Auth-provi
 - Never disable Cloudflare or change the Android default server URL as part of preparation.
 
 See [the cutover checklist](./CUTOVER_CHECKLIST.md) before switching traffic.
+
+
+## Gateway-only Data API and current feature gates
+
+The Android client talks to Nyx Edge Functions; it does not use public PostgREST tables
+directly. The `nyx_gateway_access_lockdown` migration revokes `anon` and `authenticated`
+table/sequence access in `public`. Keep client data access behind `nyx-api`,
+`nyx-auth`, and `nyx-admin`; use the service role only inside Edge Functions.
+
+The app's current parental live-media and guardian child-message routes fail closed with
+HTTP 503 until the consent flow, audited read endpoints, TURN relay, and service configuration
+are complete. Do not set `PARENTAL_FEATURE_ENABLED` or
+`PARENTAL_LIVE_MEDIA_ENABLED` to `true` yet.
+
+FCM tokens can be registered, but this backend version does not send Firebase HTTP v1
+notifications yet. Push delivery remains incomplete. Keep Firebase service-account
+credentials server-side only; never add them to Android BuildConfig, GitHub Actions artifacts,
+or the repository.
+
+The schema now includes append-only `parent_data_access_log` for any future verified
+guardian reads. The table has no direct `anon` or `authenticated` grants.
