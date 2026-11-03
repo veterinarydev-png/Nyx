@@ -73,26 +73,19 @@
 - PR #1 مغلق ومُدمج في main؛ تغييرات الواجهة، Stories، إجراءات المجموعات، إخفاء التفاصيل التقنية، مدد الكتم، قاطع TURN وتجديد بيانات الاعتماد أصبحت في الفرع الأساسي.
 - تحقق CI على PR #1 نجح في بناء APK واختبارات الوحدة وفحص السيرفر. تشغيل ما بعد الدمج على main مسجل في https://github.com/veterinarydev-png/Nyx/actions/runs/41508618566.
 
-## Supabase — Nyx backend preparation (3 November 2026)
+## Supabase — Nyx hosted backend (3 November 2026)
 
-- تم استخدام المشروع المتاح في الاتصال الحالي فقط: `broklin619@gmail.com's Project`.
-- Project ref: `ojvqriovedmweitvooxz`; organization: `llbtfjontmndiooelyhq`; region: `eu-west-1`.
-- الحالة: `ACTIVE_HEALTHY`; PostgreSQL 17.11.
-- قاعدة Nyx: 26 جدولًا، RLS على كل الجداول، 90 policy، و9 جداول في Realtime.
-- Storage: bucket `nyx-media` وbucket `nyx-private-evidence`، والاثنان private.
-- Migrations: 8 مطبقة ومسجلة.
-- Edge Functions: `nyx-auth`, `nyx-api`, `nyx-admin` — الثلاثة ACTIVE.
-- Security Advisor: لا توجد تحذيرات حالية. Performance Advisor يعرض unused-index informational findings؛ لا توجد مؤشرات Foreign Keys غير مفهرسة بعد إضافة الفهارس.
-- لم يتم إنشاء أي Auth user أو ترقية Super Admin؛ حسابات Nyx في المشروع الجديد ما زالت صفرًا.
-- إعداد SMTP/Email templates وGoogle OAuth وSMS provider وAdmin MFA وFCM ما زال مطلوبًا/غير مثبت باختبارات حقيقية.
-- لم يتم تغيير Android أو استيراد بيانات Cloudflare أو تعطيل Worker/D1. Cloudflare ما زال إنتاج Nyx الحالي إلى أن يتم اختبار cutover والرجوع.
-
-روابط:
+- Project `ojvqriovedmweitvooxz`, region `eu-west-1`, PostgreSQL 17.11.
+- 28 public tables; all 28 with RLS.
+- 92 RLS policies; 9 Realtime tables; 2 private Storage buckets.
+- 11 applied migrations; Security Advisor: no findings.
+- Edge Functions: `nyx-auth` v5 ACTIVE, `nyx-api` v4 ACTIVE, `nyx-admin` v4 ACTIVE.
+- Auth users/profiles/import runs: zero. No migration has taken place.
+- Cloudflare Worker/D1 remain Nyx production and Android has not been switched.
+- SMTP, MFA for initial Super Admin, Google OAuth, SMS provider, and Firebase/FCM still require owner/provider configuration and real tests.
+- D1 inventory: 2 accounts (1 Super Admin + 1 user), 1 conversation, 4 messages, 12 events, 3 session/token rows, 1 push device, 1 audit row. Both users lack email/phone/Google identities, so account re-claim and new passwords are required.
+- Detailed plan: [docs/16-supabase-data-migration-plan-ar.md](./16-supabase-data-migration-plan-ar.md).
 - Dashboard: https://supabase.com/dashboard/project/ojvqriovedmweitvooxz
-- API: `https://ojvqriovedmweitvooxz.supabase.co`
-- الوظائف: `/functions/v1/nyx-auth`, `/functions/v1/nyx-api`, `/functions/v1/nyx-admin`
-- تفاصيل التنفيذ: [supabase/README.md](../supabase/README.md)
-
 ## حزمة استقرار الحسابات المحلية
 
 - كل محادثات الحساب البعيدة أصبحت مرتبطة بنطاق محلي مشتق من عنوان الخادم واسم الحساب؛ بيانات الحسابات الأخرى لا تظهر في المساحة النشطة.
