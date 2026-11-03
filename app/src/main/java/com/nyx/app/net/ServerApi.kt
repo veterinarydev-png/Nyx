@@ -1,5 +1,6 @@
 package com.nyx.app.net
 
+import com.nyx.app.BuildConfig
 import com.nyx.app.data.Prefs
 import java.net.HttpURLConnection
 import java.net.URL
@@ -31,6 +32,11 @@ class ServerApi(private val prefs: Prefs) {
             conn.connectTimeout = 10_000
             conn.readTimeout = 20_000
             conn.setRequestProperty("Accept", "application/json")
+            // Supabase's publishable key is a public project identifier, never a service secret.
+            // Cloudflare safely ignores this header while it remains the default backend.
+            if (BuildConfig.SUPABASE_PUBLISHABLE_KEY.isNotBlank()) {
+                conn.setRequestProperty("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            }
             extraHeaders.forEach { (name, value) ->
                 require(name.matches(Regex("[A-Za-z0-9-]{1,64}"))) { "invalid header name" }
                 require(value.length <= 4096 && !value.contains('\r') && !value.contains('\n')) { "invalid header value" }
@@ -66,6 +72,9 @@ class ServerApi(private val prefs: Prefs) {
                 conn.doOutput = true
                 conn.setFixedLengthStreamingMode(bytes.size)
                 conn.setRequestProperty("Authorization", "Bearer ${prefs.authToken ?: throw ApiException(401, "login required")}")
+                if (BuildConfig.SUPABASE_PUBLISHABLE_KEY.isNotBlank()) {
+                    conn.setRequestProperty("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+                }
                 conn.setRequestProperty("Content-Type", mimeType)
                 conn.setRequestProperty("X-File-Name", fileName.take(180))
                 conn.outputStream.use { it.write(bytes) }
@@ -85,6 +94,9 @@ class ServerApi(private val prefs: Prefs) {
             conn.connectTimeout = 15_000
             conn.readTimeout = 60_000
             prefs.authToken?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
+            if (BuildConfig.SUPABASE_PUBLISHABLE_KEY.isNotBlank()) {
+                conn.setRequestProperty("apikey", BuildConfig.SUPABASE_PUBLISHABLE_KEY)
+            }
             val code = conn.responseCode
             if (code !in 200..299) {
                 val error = conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
