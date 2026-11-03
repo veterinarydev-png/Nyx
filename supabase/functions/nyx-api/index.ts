@@ -260,7 +260,7 @@ async function forwardAdmin(req: Request, url: URL): Promise<Response> {
       action: e.action, entity_type: e.resource_type, entity_id: e.resource_id,
       actor_id: e.actor_id, created_at: e.created_at, reason: e.reason,
     }));
-    return json({ events: [...actionRows, ...accessRows].sort((a, b) =>
+    return json({ events: [...actionRows, ...accessRows].sort((a: any, b: any) =>
       String(b.created_at || "").localeCompare(String(a.created_at || ""))) });
   }
   if (action === "report_context") {
