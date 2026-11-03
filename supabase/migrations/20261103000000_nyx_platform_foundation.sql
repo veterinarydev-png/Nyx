@@ -5,6 +5,26 @@
 
 begin;
 
+-- Opt out of broad default Data API grants for future public-schema objects.
+-- Server-side Edge Functions retain explicit service_role access.
+alter default privileges for role postgres in schema public
+  revoke select, insert, update, delete on tables from public, anon, authenticated;
+alter default privileges for role postgres in schema public
+  grant all on tables to service_role;
+alter default privileges for role postgres in schema public
+  revoke execute on functions from public, anon, authenticated, service_role;
+alter default privileges for role postgres in schema public
+  grant execute on functions to service_role;
+alter default privileges for role postgres in schema public
+  revoke usage, select on sequences from public, anon, authenticated;
+alter default privileges for role postgres in schema public
+  grant usage, select on sequences to service_role;
+
+grant usage on schema public to authenticated, service_role;
+
+-- Keep the internal ensure_rls event trigger but block direct API/RPC invocation.
+revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
+
 create schema if not exists private;
 revoke all on schema private from public, anon, authenticated;
 grant usage on schema private to authenticated;
@@ -495,7 +515,7 @@ for select to authenticated
 using (user_a = (select auth.uid()) or user_b = (select auth.uid()));
 
 create policy groups_member_read on public.groups
-for select to authenticated using (private.is_group_member(id));
+for select to authenticated using (private.is_group_member(id) or owner_id = (select auth.uid()));
 create policy groups_owner_create on public.groups
 for insert to authenticated with check (owner_id = (select auth.uid()));
 create policy groups_admin_update on public.groups
@@ -671,6 +691,8 @@ grant select(presence_id, user_id, created_at, expires_at) on public.nearby_pres
 grant insert, update, delete on public.nearby_presence to authenticated;
 grant select, insert, update on public.location_shares to authenticated;
 grant insert, delete on public.device_tokens to authenticated;
+grant all on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;
 
 -- Create the private bucket. File access is granted only when there is a matching
 -- media_assets row and the caller owns the asset or belongs to its conversation/group.
