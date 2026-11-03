@@ -7,6 +7,10 @@ val appVersion = "0.3.0"
 
 // Release signing comes from environment variables (set by the GitHub Actions release workflow).
 val nyxKeystorePath: String? = providers.environmentVariable("NYX_KEYSTORE_PATH").orNull
+val defaultServerUrl = providers.environmentVariable("NYX_SUPABASE_API_BASE_URL")
+    .orElse("https://nyx-server.nyxapp.workers.dev").get()
+val supabasePublishableKey = providers.environmentVariable("NYX_SUPABASE_PUBLISHABLE_KEY")
+    .orElse("sb_publishable_epWLmYYB5oFVSseH0Qi4hA_4pwpSV72").get()
 fun buildConfigSecret(name: String): String = providers.environmentVariable(name).orElse("").get()
     .replace("\\", "\\\\").replace("\"", "\\\"")
 
@@ -23,7 +27,8 @@ android {
         versionName = appVersion
 
         buildConfigField("String", "APP_VERSION", "\"$appVersion\"")
-        buildConfigField("String", "DEFAULT_SERVER_URL", "\"https://nyx-server.nyxapp.workers.dev\"")
+        buildConfigField("String", "DEFAULT_SERVER_URL", "\"$defaultServerUrl\"")
+        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"$supabasePublishableKey\"")
         buildConfigField("String", "FIREBASE_API_KEY", "\"${buildConfigSecret("NYX_FIREBASE_API_KEY")}\"")
         buildConfigField("String", "FIREBASE_APP_ID", "\"${buildConfigSecret("NYX_FIREBASE_APP_ID")}\"")
         buildConfigField("String", "FIREBASE_PROJECT_ID", "\"${buildConfigSecret("NYX_FIREBASE_PROJECT_ID")}\"")
