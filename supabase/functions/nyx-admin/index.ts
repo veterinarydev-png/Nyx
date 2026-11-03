@@ -314,7 +314,17 @@ async function reportsList(db: SupabaseClient, body: Record<string, unknown>) {
   if (status) q = q.eq("status", status);
   const { data, error } = await q;
   if (error) throw new HttpError(500, "failed to list reports");
-  return { reports: data || [] };
+  const ids = [...new Set((data || []).flatMap(r => [r.reporter_id, r.target_user_id]).filter(Boolean))];
+  const { data: profiles, error: profileError } = ids.length
+    ? await db.from("profiles").select("id,username,display_name").in("id", ids)
+    : { data: [], error: null };
+  if (profileError) throw new HttpError(500, "failed to load report account names");
+  const byId = new Map((profiles || []).map(p => [p.id, p]));
+  return { reports: (data || []).map(r => ({
+    ...r,
+    reporter: byId.get(r.reporter_id)?.username || "",
+    target_username: byId.get(r.target_user_id)?.username || "",
+  })) };
 }
 async function resolveReport(db: SupabaseClient, actor: Actor, rid: string, body: Record<string, unknown>) {
   capability(actor, "review_reports");
@@ -332,7 +342,10 @@ async function adminsList(db: SupabaseClient) {
     .select("id,username,display_name,email,phone_e164,account_status,role,created_at,admin_profiles(capabilities,active,created_by,created_at)")
     .in("role", ["admin", "super_admin"]).order("created_at", { ascending: true });
   if (error) throw new HttpError(500, "failed to list admins");
-  return { admins: data || [] };
+  return { admins: (data || []).map(p => {
+    const ap = Array.isArray(p.admin_profiles) ? p.admin_profiles[0] : p.admin_profiles;
+    return { ...p, capabilities: ap?.capabilities || [], active: p.role === "super_admin" ? 1 : (ap?.active ? 1 : 0) };
+  }) };
 }
 async function auditList(db: SupabaseClient, body: Record<string, unknown>) {
   const limit = numberValue(body.limit, 100, 1, 500);
@@ -418,7 +431,20 @@ async function parentLinks(db: SupabaseClient) {
       .order("created_at", { ascending: false }).limit(200),
   ]);
   if (links.error || evidence.error) throw new HttpError(500, "failed to load parent-link records");
-  return { links: links.data || [], evidence: evidence.data || [] };
+  const ids = [...new Set((links.data || []).flatMap(x => [x.guardian_id, x.child_id]))];
+  const { data: profiles, error: profileError } = ids.length
+    ? await db.from("profiles").select("id,username,display_name").in("id", ids)
+    : { data: [], error: null };
+  if (profileError) throw new HttpError(500, "failed to load parent-link account names");
+  const byId = new Map((profiles || []).map(p => [p.id, p]));
+  return {
+    links: (links.data || []).map(link => ({
+      ...link,
+      guardian_username: byId.get(link.guardian_id)?.username || "",
+      child_username: byId.get(link.child_id)?.username || "",
+    })),
+    evidence: evidence.data || [],
+  };
 }
 async function reviewEvidence(db: SupabaseClient, actor: Actor, eid: string, body: Record<string, unknown>) {
   superOnly(actor);
@@ -478,6 +504,155 @@ async function deleteGroup(db: SupabaseClient, gid: string) {
   const { error } = await db.from("groups").delete().eq("id", gid);
   if (error) throw new HttpError(500, "failed to delete group");
   return { group_id: gid, deleted: true, retained_evidence_assets: retained.size };
+}
+
+
+async function dashboardStats(db: SupabaseClient, actor: Actor) {
+  capability(actor, "review_reports");
+  const since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const values = await Promise.all([
+    count(db, "profiles"),
+    count(db, "profiles", q => q.eq("account_status", "active")),
+    count(db, "profiles", q => q.eq("account_status", "suspended")),
+    count(db, "groups"),
+    count(db, "messages"),
+    count(db, "reports", q => q.eq("status", "open")),
+    count(db, "profiles", q => q.eq("role", "admin")),
+    count(db, "user_sessions", q => q.is("revoked_at", null).gt("expires_at", new Date().toISOString())),
+    count(db, "device_tokens"),
+    count(db, "profiles", q => q.gte("created_at", since)),
+    count(db, "account_security_events", q => q.eq("event_type", "auth_failure").gte("occurred_at", since)),
+  ]);
+  return {
+    users: values[0], active_users: values[1], suspended_users: values[2],
+    groups: values[3], messages: values[4], open_reports: values[5], admins: values[6],
+    active_sessions: values[7], registered_push_devices: values[8],
+    new_users_24h: values[9], login_attempts_24h: values[10], role: actor.role,
+  };
+}
+
+async function listGroupMessages(db: SupabaseClient, groupId: string) {
+  const { data, error } = await db.from("group_messages")
+    .select("id,group_id,sender_id,client_id,body,media_id,created_at,deleted")
+    .eq("group_id", groupId).order("created_at", { ascending: false }).limit(200);
+  if (error) throw new HttpError(500, "failed to load group messages");
+  const ids = [...new Set((data || []).map(x => x.sender_id))];
+  const { data: profiles, error: profileError } = ids.length
+    ? await db.from("profiles").select("id,username,display_name").in("id", ids)
+    : { data: [], error: null };
+  if (profileError) throw new HttpError(500, "failed to load group message senders");
+  const byId = new Map((profiles || []).map(p => [p.id, p]));
+  return { messages: (data || []).map(m => ({
+    ...m, sender_username: byId.get(m.sender_id)?.username || "",
+    sender_display_name: byId.get(m.sender_id)?.display_name || "",
+  })).reverse() };
+}
+
+async function listGroupMembers(db: SupabaseClient, groupId: string) {
+  const { data, error } = await db.from("group_members")
+    .select("group_id,user_id,role,added_by,joined_at,profiles(id,username,display_name,role,account_status)")
+    .eq("group_id", groupId).order("joined_at", { ascending: true });
+  if (error) throw new HttpError(500, "failed to load group members");
+  return { members: data || [] };
+}
+
+async function createAdminInvitation(db: SupabaseClient, actor: Actor, body: Record<string, unknown>) {
+  superOnly(actor);
+  const username = textValue(body.username, "username", 3, 20);
+  if (!/^[A-Za-z0-9_]{3,20}$/.test(username)) throw new HttpError(400, "username format is invalid");
+  const email = textValue(body.email, "email", 3, 254).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, "valid admin email is required");
+  const displayName = optionalText(body.display_name, 50) || username;
+  const capabilities = Array.isArray(body.capabilities)
+    ? [...new Set(body.capabilities.filter(x => typeof x === "string" && CAPABILITIES.has(x)))]
+    : [];
+  const { data: duplicate, error: duplicateError } = await db.from("profiles")
+    .select("id").ilike("username", username).maybeSingle();
+  if (duplicateError) throw new HttpError(500, "could not check admin username");
+  if (duplicate) throw new HttpError(409, "username is already in use");
+  const { data: invitation, error: inviteError } = await db.auth.admin.inviteUserByEmail(email, {
+    data: { username, display_name: displayName },
+  });
+  if (inviteError || !invitation.user) {
+    throw new HttpError(503, "admin invitation could not be sent; verify Auth SMTP and the email provider");
+  }
+  const uid = invitation.user.id;
+  let { data: profile, error: profileError } = await db.from("profiles")
+    .select("id").eq("id", uid).maybeSingle();
+  if (profileError) throw new HttpError(500, "invited Auth user exists but Nyx profile lookup failed");
+  if (!profile) {
+    const { data: inserted, error: insertError } = await db.from("profiles").insert({
+      id: uid, username, display_name: displayName, role: "user", account_status: "active",
+      email,
+    }).select("id").maybeSingle();
+    if (insertError || !inserted) throw new HttpError(500, "invited user was created but the Nyx profile could not be initialized");
+  }
+  const { error: roleError } = await db.from("profiles")
+    .update({ role: "admin", updated_at: new Date().toISOString() }).eq("id", uid);
+  if (roleError) throw new HttpError(500, "invited user profile could not be assigned the admin role");
+  const { error: adminError } = await db.from("admin_profiles").upsert({
+    user_id: uid, created_by: actor.id, capabilities, active: false,
+  }, { onConflict: "user_id" });
+  if (adminError) throw new HttpError(500, "admin invitation exists but capabilities could not be saved");
+  await auditMutation(db, actor, "invite_admin", "user", uid, { username, capabilities, email_verified_required: true });
+  return { id: uid, username, email, role: "admin", active: false, invited: true, capabilities };
+}
+
+async function updateAdminAccount(db: SupabaseClient, actor: Actor, userId: string, body: Record<string, unknown>) {
+  superOnly(actor);
+  const { data: target, error: targetError } = await db.from("profiles")
+    .select("id,role").eq("id", userId).maybeSingle();
+  if (targetError || !target || target.role !== "admin") throw new HttpError(404, "ordinary admin account not found");
+  const { data: authResult, error: authError } = await db.auth.admin.getUserById(userId);
+  if (authError || !authResult.user) throw new HttpError(404, "Auth user not found");
+  const capabilities = Array.isArray(body.capabilities)
+    ? [...new Set(body.capabilities.filter(x => typeof x === "string" && CAPABILITIES.has(x)))]
+    : [];
+  const requestedActive = body.active === undefined ? true : body.active === true;
+  const isVerified = Boolean(authResult.user.email_confirmed_at || authResult.user.phone_confirmed_at);
+  if (requestedActive && !isVerified) throw new HttpError(409, "admin must verify an email or phone before activation");
+  const { error } = await db.from("admin_profiles").upsert({
+    user_id: userId, created_by: actor.id, capabilities, active: requestedActive,
+  }, { onConflict: "user_id" });
+  if (error) throw new HttpError(500, "admin capabilities could not be updated");
+  if (!requestedActive) {
+    const { error: revokeError } = await db.from("user_sessions")
+      .update({ revoked_at: new Date().toISOString() }).eq("user_id", userId).is("revoked_at", null);
+    if (revokeError) throw new HttpError(500, "admin disabled but sessions could not be revoked");
+  }
+  await auditMutation(db, actor, "update_admin_capabilities", "user", userId, { active: requestedActive, capabilities });
+  return { id: userId, active: requestedActive, capabilities };
+}
+
+async function deleteAdminAccount(db: SupabaseClient, actor: Actor, userId: string) {
+  superOnly(actor);
+  const { data: target, error: targetError } = await db.from("profiles")
+    .select("id,role").eq("id", userId).maybeSingle();
+  if (targetError || !target || target.role !== "admin") throw new HttpError(404, "ordinary admin account not found");
+  const { error: revokeError } = await db.from("user_sessions")
+    .update({ revoked_at: new Date().toISOString() }).eq("user_id", userId).is("revoked_at", null);
+  if (revokeError) throw new HttpError(500, "admin sessions could not be revoked");
+  const { error: profileError } = await db.from("profiles")
+    .update({ role: "user", updated_at: new Date().toISOString() }).eq("id", userId);
+  if (profileError) throw new HttpError(500, "admin role could not be removed");
+  const { error } = await db.from("admin_profiles").delete().eq("user_id", userId);
+  if (error) throw new HttpError(500, "admin permissions could not be removed");
+  await auditMutation(db, actor, "remove_admin_role", "user", userId);
+  return { id: userId, role: "user", removed: true };
+}
+
+async function verifyParentLink(db: SupabaseClient, actor: Actor, linkId: string, body: Record<string, unknown>) {
+  superOnly(actor);
+  if (body.verified !== true) throw new HttpError(400, "verified must be true");
+  const { data: link, error: lookupError } = await db.from("parent_links")
+    .select("id,status,guardian_id,child_id").eq("id", linkId).maybeSingle();
+  if (lookupError || !link) throw new HttpError(404, "parent link not found");
+  if (link.status !== "active") throw new HttpError(409, "only an accepted parent link can be verified");
+  const now = new Date().toISOString();
+  const { error } = await db.from("parent_links")
+    .update({ guardian_verified_at: now }).eq("id", linkId);
+  if (error) throw new HttpError(500, "parent link verification failed");
+  return { id: linkId, verified: true, guardian_verified_at: now };
 }
 
 function auditResource(action: string, body: Record<string, unknown>) {
@@ -587,13 +762,21 @@ async function main(req: Request): Promise<Response> {
         const { data, error } = await db.from("groups").select("id,name,description,owner_id,created_at,updated_at")
           .order("created_at", { ascending: false }).limit(200);
         if (error) throw new HttpError(500, "failed to list groups");
-        result = { groups: data || [] }; break;
+        const groupIds = (data || []).map(g => g.id);
+        const { data: members, error: memberError } = groupIds.length
+          ? await db.from("group_members").select("group_id").in("group_id", groupIds)
+          : { data: [], error: null };
+        if (memberError) throw new HttpError(500, "failed to count group members");
+        const counts = new Map<string, number>();
+        for (const row of members || []) counts.set(row.group_id, (counts.get(row.group_id) || 0) + 1);
+        result = { groups: (data || []).map(g => ({ ...g, member_count: counts.get(g.id) || 0 })) }; break;
       }
       case "group_detail": {
         superOnly(actor); result = await groupDetail(db, idValue(body.group_id, "group_id")); break;
       }
       case "delete_group": {
-        superOnly(actor); const gid = idValue(body.group_id, "group_id");
+        if (actor.role !== "super_admin") capability(actor, "manage_groups");
+        const gid = idValue(body.group_id, "group_id");
         result = await deleteGroup(db, gid);
         await auditMutation(db, actor, "delete_group", "group", gid);
         break;
@@ -609,6 +792,43 @@ async function main(req: Request): Promise<Response> {
         capability(actor, "review_reports"); const rid = idValue(body.report_id, "report_id");
         result = await resolveReport(db, actor, rid, body);
         await auditMutation(db, actor, "resolve_report", "report", rid, { status: body.status });
+        break;
+      }
+      case "stats":
+        result = await dashboardStats(db, actor); break;
+      case "group_members": {
+        superOnly(actor);
+        result = await listGroupMembers(db, idValue(body.group_id, "group_id"));
+        break;
+      }
+      case "group_messages": {
+        superOnly(actor);
+        result = await listGroupMessages(db, idValue(body.group_id, "group_id"));
+        break;
+      }
+      case "create_admin": {
+        superOnly(actor);
+        result = await createAdminInvitation(db, actor, body);
+        await auditMutation(db, actor, "invite_admin", "user", String((result as any).id), { email: body.email });
+        break;
+      }
+      case "update_admin": {
+        superOnly(actor);
+        const uid = idValue(body.user_id, "user_id");
+        result = await updateAdminAccount(db, actor, uid, body);
+        break;
+      }
+      case "delete_admin": {
+        superOnly(actor);
+        const uid = idValue(body.user_id, "user_id");
+        result = await deleteAdminAccount(db, actor, uid);
+        break;
+      }
+      case "verify_parent_link": {
+        superOnly(actor);
+        const linkId = idValue(body.link_id, "link_id");
+        result = await verifyParentLink(db, actor, linkId, body);
+        await auditMutation(db, actor, "verify_parent_link", "parent_link", linkId, { verified: true });
         break;
       }
       case "list_admins":
@@ -630,14 +850,12 @@ async function main(req: Request): Promise<Response> {
       }
       case "revoke_user_sessions": {
         superOnly(actor); const uid = idValue(body.user_id, "user_id");
-        targetUserId = uid; resourceType = "user_sessions"; resourceId = uid;
         result = await revokeAllUserSessions(db, actor, uid);
         await auditMutation(db, actor, "revoke_user_sessions", "user", uid, { revoked_count: (result as any).revoked_count });
         break;
       }
       case "invalidate_recovery_code": {
         superOnly(actor); const uid = idValue(body.user_id, "user_id");
-        targetUserId = uid; resourceType = "recovery_credential"; resourceId = uid;
         result = await invalidateRecoveryCode(db, uid);
         await auditMutation(db, actor, "invalidate_recovery_code", "user", uid, { invalidated: (result as any).invalidated });
         break;
