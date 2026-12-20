@@ -203,8 +203,29 @@ private object NyxDatabaseEncryption {
         )
         var targetAttached = false
         try {
-            source.rawQuery("PRAGMA wal_checkpoint(FULL)", emptyArray<String>()).use { it.moveToFirst() }
-            source.rawQuery("PRAGMA journal_mode=DELETE", emptyArray<String>()).use { it.moveToFirst() }
+            val checkpointResult = source.rawQuery(
+                "PRAGMA wal_checkpoint(FULL)",
+                emptyArray<String>(),
+            ).use { cursor ->
+                check(cursor.moveToFirst() && cursor.columnCount >= 3) {
+                    "WAL checkpoint did not return its status"
+                }
+                Triple(cursor.getInt(0), cursor.getInt(1), cursor.getInt(2))
+            }
+            SqliteMigrationGuards.requireCompleteWalCheckpoint(
+                busy = checkpointResult.first,
+                logFrames = checkpointResult.second,
+                checkpointedFrames = checkpointResult.third,
+            )
+
+            val journalMode = source.rawQuery(
+                "PRAGMA journal_mode=DELETE",
+                emptyArray<String>(),
+            ).use { cursor ->
+                check(cursor.moveToFirst()) { "SQLite did not return the journal mode" }
+                cursor.getString(0)
+            }
+            SqliteMigrationGuards.requireDeleteJournalMode(journalMode)
 
             val attach = source.compileStatement("ATTACH DATABASE ? AS encrypted KEY ?")
             try {
@@ -232,6 +253,14 @@ private object NyxDatabaseEncryption {
             source.close()
         }
 
+        // The source connection is closed before inspecting sidecars. Never unlink a WAL
+        // containing frames that were not checkpointed into the database file.
+        SqliteMigrationGuards.requireNoPendingWal(
+            File(plaintextFile.absolutePath + "-wal"),
+        )
+        SqliteMigrationGuards.requireNoPendingWal(
+            File(encryptedTemporaryFile.absolutePath + "-wal"),
+        )
         removeDatabaseSidecars(encryptedTemporaryFile)
         removeDatabaseSidecars(plaintextFile)
         verifyEncryptedDatabase(encryptedTemporaryFile, passphrase)
