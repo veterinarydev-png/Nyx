@@ -3,7 +3,7 @@ package com.nyx.app.data
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
-import android.database.sqlite.SQLiteDatabase
+import net.zetetic.database.sqlcipher.SQLiteDatabase
 import com.nyx.app.domain.Rules
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
  */
 class LocalChatRepository(
     private val context: Context,
-    private val helper: NyxDb,
+    private var helper: NyxDb,
     private val ownerScope: () -> String = { DEVICE_SCOPE },
 ) : ChatRepository, SyncStore {
 
@@ -253,6 +253,18 @@ class LocalChatRepository(
         withContext(Dispatchers.IO) {
             helper.close()
             context.deleteDatabase(NyxDb.NAME)
+            val databaseFile = context.getDatabasePath(NyxDb.NAME)
+            val databasePath = databaseFile.absolutePath
+            val leftovers = listOf("-wal", "-shm", "-journal")
+                .map { java.io.File(databasePath + it) }
+                .any { it.exists() }
+            check(!databaseFile.exists() && !leftovers) {
+                "Could not delete the local encrypted database"
+            }
+            // Invalidate the old passphrase only after the database and sidecars are removed.
+            NyxDb.destroyEncryptionKey(context)
+            // Keep the repository usable with a fresh key after the emergency wipe.
+            helper = NyxDb(context)
         }
         bump()
     }
