@@ -7,6 +7,8 @@ import java.net.URI
 import java.net.URL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import org.json.JSONObject
 
 /** The server answered with an error status. [message] comes from the server (or is a generic fallback). */
@@ -14,6 +16,13 @@ class ApiException(val code: Int, message: String) : Exception(message)
 
 /** Minimal JSON-over-HTTPS client (no extra dependencies). */
 class ServerApi(private val prefs: Prefs) {
+
+    private val _adminReauthRequired = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val adminReauthRequired = _adminReauthRequired.asSharedFlow()
+
+    private fun notifyAdminReauthRequired(code: Int) {
+        if (code == 428) _adminReauthRequired.tryEmit(Unit)
+    }
 
     private fun publishableKeyFor(baseUrl: String): String? {
         val configuredHost = runCatching { URI(BuildConfig.SUPABASE_PROJECT_URL).host }.getOrNull()
@@ -63,6 +72,7 @@ class ServerApi(private val prefs: Prefs) {
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+            notifyAdminReauthRequired(code)
             if (code !in 200..299) throw ApiException(code, errorText(text, code))
             if (text.isBlank()) JSONObject() else JSONObject(text)
         } finally {
@@ -88,6 +98,7 @@ class ServerApi(private val prefs: Prefs) {
                 val code = conn.responseCode
                 val stream = if (code in 200..299) conn.inputStream else conn.errorStream
                 val response = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                notifyAdminReauthRequired(code)
                 if (code !in 200..299) throw ApiException(code, errorText(response, code))
                 if (response.isBlank()) JSONObject() else JSONObject(response)
             } finally { conn.disconnect() }
@@ -103,6 +114,7 @@ class ServerApi(private val prefs: Prefs) {
             prefs.authToken?.let { conn.setRequestProperty("Authorization", "Bearer $it") }
             publishableKeyFor(prefs.serverUrl)?.let { conn.setRequestProperty("apikey", it) }
             val code = conn.responseCode
+            notifyAdminReauthRequired(code)
             if (code !in 200..299) {
                 val error = conn.errorStream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
                 throw ApiException(code, errorText(error, code))
