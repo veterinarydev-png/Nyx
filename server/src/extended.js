@@ -1499,7 +1499,7 @@ export async function extendedRoute(request, env, me) {
     if (gm && method==='DELETE') return await groupDelete(env,me,gm[1],request);
     gm=/^\/v1\/groups\/([0-9a-f-]{36})\/membership$/.exec(path);
     if (gm && method==='DELETE') return await groupLeave(env,me,gm[1],request);
-    let m=/^\/v1\/groups\/([0-9a-f-]{36})\/messages$/.exec(path);
+    m=/^\/v1\/groups\/([0-9a-f-]{36})\/messages$/.exec(path);
     if (m && method==='GET') return await groupMessages(env,me,m[1],url);
     if (m && method==='POST') return await groupSend(request,env,me,m[1]);
     if (method==='POST' && path==='/v1/media/upload') return await uploadMedia(request,env,me,url);
