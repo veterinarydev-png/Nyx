@@ -98,7 +98,7 @@ test("reauth route accepts the current password and binds the step-up to the act
   assert.ok(auditInsert, "successful reauthentication must be audit logged");
   assert.equal(auditInsert.values[1], "admin_reauthentication");
   assert.equal(auditInsert.values[3], "session-001");
-  assert.equal(auditInsert.values[5], createHash("sha256").update("nyx:admin-reauth-ip:" + RAW_IP).digest("hex"));
+  assert.equal(auditInsert.values[5], createHash("sha256").update("nyx:audit:" + RAW_IP).digest("hex"));
 
   assert.ok(env.calls.some((call) => call.sql?.startsWith("DELETE FROM admin_reauth_attempts WHERE user_id=?")));
   assert.ok(env.calls.some((call) => call.sql?.startsWith("DELETE FROM admin_reauth_attempts WHERE updated_at < ?")));
