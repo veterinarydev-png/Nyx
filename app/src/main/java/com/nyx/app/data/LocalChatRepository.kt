@@ -17,7 +17,7 @@ import kotlinx.coroutines.withContext
  */
 class LocalChatRepository(
     private val context: Context,
-    private val helper: NyxDb,
+    private var helper: NyxDb,
     private val ownerScope: () -> String = { DEVICE_SCOPE },
 ) : ChatRepository, SyncStore {
 
@@ -252,14 +252,18 @@ class LocalChatRepository(
     override suspend fun wipe() {
         withContext(Dispatchers.IO) {
             helper.close()
-            val databaseFile = context.getDatabasePath(NyxDb.NAME)
-            if (databaseFile.exists()) {
-                check(context.deleteDatabase(NyxDb.NAME)) {
-                    "Could not delete the local encrypted database"
-                }
+            val deleted = context.deleteDatabase(NyxDb.NAME)
+            val databasePath = context.getDatabasePath(NyxDb.NAME).absolutePath
+            val leftovers = listOf("-wal", "-shm", "-journal")
+                .map { java.io.File(databasePath + it) }
+                .any { it.exists() }
+            check(deleted || (!context.getDatabasePath(NyxDb.NAME).exists() && !leftovers)) {
+                "Could not delete the local encrypted database"
             }
-            // Cryptographic erasure: invalidate the wrapped passphrase only after file deletion.
+            // Invalidate the old passphrase only after the database and sidecars are removed.
             NyxDb.destroyEncryptionKey(context)
+            // Keep the repository usable with a fresh key after the emergency wipe.
+            helper = NyxDb(context)
         }
         bump()
     }
