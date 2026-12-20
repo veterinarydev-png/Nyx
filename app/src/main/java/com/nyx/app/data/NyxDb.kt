@@ -150,16 +150,16 @@ private object NyxDatabaseEncryption {
         val keyVault = DatabaseKeyVault(context)
 
         if (!databaseFile.exists()) {
-            deleteDatabaseSidecars(temporaryFile)
-            temporaryFile.delete()
+            removeDatabaseSidecars(temporaryFile)
+            deleteIfPresent(temporaryFile)
             return keyVault.loadOrCreateForEmptyDatabase()
         }
 
         if (isPlaintextSQLite(databaseFile)) {
             val passphrase = runCatching { keyVault.loadExisting() }.getOrNull()
                 ?: keyVault.resetAndCreateForPlaintextDatabase()
-            temporaryFile.delete()
-            deleteDatabaseSidecars(temporaryFile)
+            deleteIfPresent(temporaryFile)
+            removeDatabaseSidecars(temporaryFile)
             migratePlaintextDatabase(context, databaseFile, temporaryFile, passphrase)
             return passphrase
         }
@@ -169,8 +169,8 @@ private object NyxDatabaseEncryption {
                 "Encrypted Nyx database exists but its Android Keystore key is unavailable. " +
                     "The database was preserved; do not delete it.",
             )
-        temporaryFile.delete()
-        deleteDatabaseSidecars(temporaryFile)
+        deleteIfPresent(temporaryFile)
+        removeDatabaseSidecars(temporaryFile)
         verifyEncryptedDatabase(databaseFile, passphrase)
         return passphrase
     }
@@ -231,7 +231,8 @@ private object NyxDatabaseEncryption {
             source.close()
         }
 
-        deleteDatabaseSidecars(encryptedTemporaryFile)
+        removeDatabaseSidecars(encryptedTemporaryFile)
+        removeDatabaseSidecars(plaintextFile)
         verifyEncryptedDatabase(encryptedTemporaryFile, passphrase)
 
         // The temporary encrypted file is in the same directory, so rename is atomic on Android.
@@ -244,7 +245,7 @@ private object NyxDatabaseEncryption {
             )
         }
 
-        deleteDatabaseSidecars(plaintextFile)
+        removeDatabaseSidecars(plaintextFile)
         verifyEncryptedDatabase(plaintextFile, passphrase)
     }
 
@@ -283,9 +284,16 @@ private object NyxDatabaseEncryption {
         }.getOrDefault(false)
     }
 
-    private fun deleteDatabaseSidecars(file: File) {
+    private fun deleteIfPresent(file: File) {
+        check(!file.exists() || file.delete()) { "Could not remove stale database file: ${file.name}" }
+    }
+
+    private fun removeDatabaseSidecars(file: File) {
         listOf("-wal", "-shm", "-journal").forEach { suffix ->
-            File(file.absolutePath + suffix).delete()
+            val sidecar = File(file.absolutePath + suffix)
+            check(!sidecar.exists() || sidecar.delete()) {
+                "Could not remove stale database sidecar: ${sidecar.name}"
+            }
         }
     }
 }
