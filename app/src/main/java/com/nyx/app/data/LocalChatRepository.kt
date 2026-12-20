@@ -3,7 +3,7 @@ package com.nyx.app.data
 import android.content.ContentValues
 import android.content.Context
 import android.database.Cursor
-import android.database.sqlite.SQLiteDatabase
+import net.zetetic.database.sqlcipher.SQLiteDatabase
 import com.nyx.app.domain.Rules
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
