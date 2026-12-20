@@ -53,7 +53,9 @@ internal class DatabaseKeyVault(context: Context) {
      * that the live database is still plaintext (or absent). Never call for an encrypted database.
      */
     fun resetAndCreateForPlaintextDatabase(): String {
-        preferences.edit().remove(WRAPPED_KEY_NAME).commit()
+        check(preferences.edit().remove(WRAPPED_KEY_NAME).commit()) {
+            "Could not reset the wrapped database key"
+        }
         val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
         if (keyStore.containsAlias(MASTER_KEY_ALIAS)) keyStore.deleteEntry(MASTER_KEY_ALIAS)
         return createAndStore()
@@ -107,7 +109,13 @@ internal class DatabaseKeyVault(context: Context) {
         return generator.generateKey()
     }
 
-    private fun ByteArray.toHex(): String = joinToString("") { "%02x".format(it) }
+    private fun ByteArray.toHex(): String = buildString(size * 2) {
+        for (byte in this@toHex) {
+            val value = byte.toInt() and 0xff
+            append(HEX[value ushr 4])
+            append(HEX[value and 0x0f])
+        }
+    }
 
     private companion object {
         const val ANDROID_KEY_STORE = "AndroidKeyStore"
@@ -119,5 +127,6 @@ internal class DatabaseKeyVault(context: Context) {
         const val GCM_TAG_LENGTH_BITS = 128
         const val GCM_TAG_LENGTH_BYTES = GCM_TAG_LENGTH_BITS / 8
         const val SECRET_LENGTH_BYTES = 32
+        const val HEX = "0123456789abcdef"
     }
 }
