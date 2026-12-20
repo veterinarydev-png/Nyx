@@ -12,11 +12,12 @@ When an installation already has a plaintext `nyx.db`, the migration:
 
 1. Loads SQLCipher before opening any database.
 2. Uses the original Android SQLite helper to bring an older schema up to version 4.
-3. Opens the plaintext database with an empty SQLCipher passphrase, checkpoints any WAL, and switches the source journal mode to DELETE.
-4. Attaches a new temporary SQLCipher database and copies the full schema and data using `sqlcipher_export()`.
-5. Sets the exported database's user version and checks its integrity and schema version.
-6. Closes all connections, removes stale sidecars, and atomically renames the verified encrypted file over the plaintext path.
-7. Reopens the final path with the new passphrase and repeats the integrity check.
+3. Opens the plaintext database with an empty SQLCipher passphrase and runs a FULL WAL checkpoint. Migration stops unless SQLite reports no busy reader/writer and every logged WAL frame is checkpointed (or reports the documented `-1/-1` values for a database that is not in WAL mode).
+4. Switches the source journal mode to DELETE and verifies SQLite actually returned `delete`; after closing the source connection, migration also refuses to remove sidecars while a non-empty WAL remains.
+5. Attaches a new temporary SQLCipher database and copies the full schema and data using `sqlcipher_export()`.
+6. Sets the exported database's user version and checks its integrity and schema version.
+7. Closes all connections, removes stale sidecars, and atomically renames the verified encrypted file over the plaintext path.
+8. Reopens the final path with the new passphrase and repeats the integrity check.
 
 The original database path is not replaced unless the temporary encrypted copy passed validation. A failure before the atomic rename leaves the original plaintext database in place; the app fails closed rather than silently opening it without encryption.
 
