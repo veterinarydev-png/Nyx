@@ -24,7 +24,8 @@ internal class DatabaseKeyVault(context: Context) {
 
     /** Returns the existing passphrase, or creates one for a database that does not exist yet. */
     fun loadOrCreateForEmptyDatabase(): String {
-        return runCatching { loadExisting() }.getOrNull() ?: createAndStore()
+        return runCatching { loadExisting() }.getOrNull()
+            ?: resetAndCreateForPlaintextDatabase()
     }
 
     /** Returns null only when no wrapped passphrase exists. A broken Keystore entry is an error. */
@@ -44,8 +45,12 @@ internal class DatabaseKeyVault(context: Context) {
             GCMParameterSpec(GCM_TAG_LENGTH_BITS, iv),
         )
         val secret = cipher.doFinal(ciphertext)
-        require(secret.size == SECRET_LENGTH_BYTES) { "Stored database key has an invalid length" }
-        return secret.toHex().also { secret.fill(0) }
+        try {
+            require(secret.size == SECRET_LENGTH_BYTES) { "Stored database key has an invalid length" }
+            return secret.toHex()
+        } finally {
+            secret.fill(0)
+        }
     }
 
     /**
@@ -70,7 +75,8 @@ internal class DatabaseKeyVault(context: Context) {
     }
 
     private fun createAndStore(): String {
-        val secret = ByteArray(SECRET_LENGTH_BYTES).also(SecureRandom()::nextBytes)
+        val secret = ByteArray(SECRET_LENGTH_BYTES)
+        SecureRandom().nextBytes(secret)
         try {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, getOrCreateMasterKey())
@@ -109,11 +115,14 @@ internal class DatabaseKeyVault(context: Context) {
         return generator.generateKey()
     }
 
-    private fun ByteArray.toHex(): String = buildString(size * 2) {
-        for (byte in this@toHex) {
-            val value = byte.toInt() and 0xff
-            append(HEX[value ushr 4])
-            append(HEX[value and 0x0f])
+    private fun ByteArray.toHex(): String {
+        val bytes = this
+        return buildString(bytes.size * 2) {
+            for (byte in bytes) {
+                val value = byte.toInt() and 0xff
+                append(HEX[value ushr 4])
+                append(HEX[value and 0x0f])
+            }
         }
     }
 
