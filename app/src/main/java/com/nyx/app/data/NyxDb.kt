@@ -150,6 +150,7 @@ private object NyxDatabaseEncryption {
         val keyVault = DatabaseKeyVault(context)
 
         if (!databaseFile.exists()) {
+            removeDatabaseSidecars(databaseFile)
             removeDatabaseSidecars(temporaryFile)
             deleteIfPresent(temporaryFile)
             return keyVault.loadOrCreateForEmptyDatabase()
