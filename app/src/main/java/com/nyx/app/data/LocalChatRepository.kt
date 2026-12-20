@@ -252,12 +252,13 @@ class LocalChatRepository(
     override suspend fun wipe() {
         withContext(Dispatchers.IO) {
             helper.close()
-            val deleted = context.deleteDatabase(NyxDb.NAME)
-            val databasePath = context.getDatabasePath(NyxDb.NAME).absolutePath
+            context.deleteDatabase(NyxDb.NAME)
+            val databaseFile = context.getDatabasePath(NyxDb.NAME)
+            val databasePath = databaseFile.absolutePath
             val leftovers = listOf("-wal", "-shm", "-journal")
                 .map { java.io.File(databasePath + it) }
                 .any { it.exists() }
-            check(deleted || (!context.getDatabasePath(NyxDb.NAME).exists() && !leftovers)) {
+            check(!databaseFile.exists() && !leftovers) {
                 "Could not delete the local encrypted database"
             }
             // Invalidate the old passphrase only after the database and sidecars are removed.
