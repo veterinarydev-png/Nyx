@@ -81,6 +81,9 @@ async function adminReauthenticate(request, env, me) {
 
   const now = Date.now();
   const cutoff = now - ADMIN_REAUTH_ATTEMPT_WINDOW_MS;
+  // Bound pseudonymous attempt records; retain only the most recent 24 hours.
+  await env.DB.prepare('DELETE FROM admin_reauth_attempts WHERE updated_at < ?')
+    .bind(now - 24 * 60 * 60 * 1000).run();
   const ip = request.headers.get('cf-connecting-ip') || 'unknown-ip';
   const ipDigest = await crypto.subtle.digest(
     'SHA-256',
