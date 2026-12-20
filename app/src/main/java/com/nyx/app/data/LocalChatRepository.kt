@@ -252,8 +252,11 @@ class LocalChatRepository(
     override suspend fun wipe() {
         withContext(Dispatchers.IO) {
             helper.close()
-            check(context.deleteDatabase(NyxDb.NAME)) {
-                "Could not delete the local encrypted database"
+            val databaseFile = context.getDatabasePath(NyxDb.NAME)
+            if (databaseFile.exists()) {
+                check(context.deleteDatabase(NyxDb.NAME)) {
+                    "Could not delete the local encrypted database"
+                }
             }
             // Cryptographic erasure: invalidate the wrapped passphrase only after file deletion.
             NyxDb.destroyEncryptionKey(context)
