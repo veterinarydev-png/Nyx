@@ -41,7 +41,7 @@ function makeDatabase(options = {}) {
           if (sql.startsWith("UPDATE tokens SET admin_reauth_at")) {
             return { meta: { changes: options.tokenChanges ?? 1 } };
           }
-          return { meta: { changes: 1 };
+          return { meta: { changes: 1 } };
         },
         async all() {
           calls.push({ method: "all", sql, values });
