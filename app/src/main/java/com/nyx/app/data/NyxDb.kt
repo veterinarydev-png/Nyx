@@ -202,8 +202,8 @@ private object NyxDatabaseEncryption {
         )
         var targetAttached = false
         try {
-            source.rawQuery("PRAGMA wal_checkpoint(FULL)", null).use { it.moveToFirst() }
-            source.rawQuery("PRAGMA journal_mode=DELETE", null).use { it.moveToFirst() }
+            source.rawQuery("PRAGMA wal_checkpoint(FULL)", emptyArray<String>()).use { it.moveToFirst() }
+            source.rawQuery("PRAGMA journal_mode=DELETE", emptyArray<String>()).use { it.moveToFirst() }
 
             val attach = source.compileStatement("ATTACH DATABASE ? AS encrypted KEY ?")
             try {
@@ -215,11 +215,11 @@ private object NyxDatabaseEncryption {
                 attach.close()
             }
 
-            source.rawQuery("SELECT sqlcipher_export('encrypted')", null).use { cursor ->
+            source.rawQuery("SELECT sqlcipher_export('encrypted')", emptyArray<String>()).use { cursor ->
                 check(cursor.moveToFirst()) { "SQLCipher did not export the legacy database" }
             }
             source.execSQL("PRAGMA encrypted.user_version = ${NyxDb.VERSION}")
-            source.rawQuery("PRAGMA encrypted.integrity_check", null).use { cursor ->
+            source.rawQuery("PRAGMA encrypted.integrity_check", emptyArray<String>()).use { cursor ->
                 check(cursor.moveToFirst() && cursor.getString(0) == "ok") {
                     "Encrypted database integrity check failed"
                 }
@@ -261,7 +261,7 @@ private object NyxDatabaseEncryption {
             null,
         )
         try {
-            val integrity = database.rawQuery("PRAGMA integrity_check", null).use { cursor ->
+            val integrity = database.rawQuery("PRAGMA integrity_check", emptyArray<String>()).use { cursor ->
                 check(cursor.moveToFirst()) { "Database integrity check returned no result" }
                 cursor.getString(0)
             }
