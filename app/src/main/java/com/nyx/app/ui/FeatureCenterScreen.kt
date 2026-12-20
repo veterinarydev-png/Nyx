@@ -31,6 +31,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -52,6 +53,7 @@ import com.nyx.app.security.ParentLiveRtcEngine
 import com.nyx.app.net.ApiException
 import org.webrtc.SurfaceViewRenderer
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.collect
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -69,6 +71,9 @@ fun FeatureCenterScreen(
     val tabs = listOf("groups" to "المجموعات", "report" to "بلاغ", "parent" to "الإشراف الأبوي", "admin" to "الإدارة")
     var tab by rememberSaveable { mutableStateOf(initialTab ?: "groups") }
     var role by remember { mutableStateOf("user") }
+    var adminReauthDialog by remember { mutableStateOf(false) }
+    var adminReauthPassword by remember { mutableStateOf("") }
+    var adminReauthExpiresAt by remember { mutableStateOf(0L) }
     var canReviewReports by remember { mutableStateOf(false) }
     var canManageUsers by remember { mutableStateOf(false) }
     var canManageGroups by remember { mutableStateOf(false) }
@@ -138,6 +143,27 @@ fun FeatureCenterScreen(
     var adminGroupResult by remember { mutableStateOf("") }
     var adminGroupMembersResult by remember { mutableStateOf("") }
     var mediaIdForAdmin by rememberSaveable { mutableStateOf("") }
+
+    fun clearAdminSensitiveState() {
+        adminStats = null
+        reports.clear()
+        adminAuditEvents.clear()
+        adminUsers.clear()
+        adminAccounts.clear()
+        parentAdminLinks.clear()
+        adminGroups.clear()
+        parentalConversations.clear()
+        parentalGroups.clear()
+        parentalMessages.clear()
+        sensitiveConversations.clear()
+        reportContext = null
+        reportContextForId = ""
+        sensitiveResult = ""
+        conversationResult = ""
+        adminGroupResult = ""
+        adminGroupMembersResult = ""
+        parentalResult = ""
+    }
 
     LaunchedEffect(initialGroupId, initialTab) {
         if (!initialGroupId.isNullOrBlank()) {
@@ -232,6 +258,13 @@ fun FeatureCenterScreen(
     suspend fun loadAdmin() {
         val me = container.api.call("GET", "/v1/me")
         role = me.optString("role", "user")
+        if (role == "admin" || role == "super_admin") {
+            if (adminReauthExpiresAt <= System.currentTimeMillis()) {
+                clearAdminSensitiveState()
+                adminReauthDialog = true
+                return
+            }
+        }
         val caps = me.optJSONArray("capabilities") ?: JSONArray()
         canReviewReports = role == "super_admin" || (0 until caps.length()).any { caps.optString(it) == "review_reports" }
         canManageUsers = role == "super_admin" || (0 until caps.length()).any { caps.optString(it) == "manage_users" }
@@ -307,6 +340,30 @@ fun FeatureCenterScreen(
     }
 
     val appVisible by container.foreground.collectAsState()
+
+    LaunchedEffect(Unit) {
+        container.api.adminReauthRequired.collect {
+            adminReauthExpiresAt = 0L
+            adminReauthPassword = ""
+            clearAdminSensitiveState()
+            adminReauthDialog = role == "admin" || role == "super_admin"
+            notice = "انتهت صلاحية تأكيد هوية الإدارة. أعد إدخال كلمة المرور."
+        }
+    }
+
+    LaunchedEffect(adminReauthExpiresAt, role) {
+        if (adminReauthExpiresAt > 0L && (role == "admin" || role == "super_admin")) {
+            val remaining = adminReauthExpiresAt - System.currentTimeMillis()
+            if (remaining > 0L) kotlinx.coroutines.delay(remaining)
+            if (adminReauthExpiresAt > 0L) {
+                adminReauthExpiresAt = 0L
+                clearAdminSensitiveState()
+                if (tab == "admin") adminReauthDialog = true
+                notice = "انتهت صلاحية تأكيد هوية الإدارة. أعد إدخال كلمة المرور قبل المتابعة."
+            }
+        }
+    }
+
     LaunchedEffect(appVisible) {
         if (!appVisible) {
             parentLiveCallEngine?.let { engine ->
@@ -943,6 +1000,63 @@ fun FeatureCenterScreen(
             }
         }
     }
+    if (adminReauthDialog) {
+        AlertDialog(
+            onDismissRequest = {
+                adminReauthDialog = false
+                adminReauthPassword = ""
+                tab = "groups"
+            },
+            title = { Text("تأكيد هوية الإدارة") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("أدخل كلمة مرور حساب الإدارة. صلاحية التأكيد عشر دقائق وعلى هذه الجلسة فقط.")
+                    OutlinedTextField(
+                        value = adminReauthPassword,
+                        onValueChange = { adminReauthPassword = it },
+                        label = { Text("كلمة المرور الحالية") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = adminReauthPassword.isNotBlank(),
+                    onClick = {
+                        scope.launch {
+                            try {
+                                val response = container.api.call(
+                                    "POST",
+                                    "/v1/admin/reauth",
+                                    JSONObject().put("password", adminReauthPassword),
+                                )
+                                adminReauthExpiresAt = response.optLong("reauth_expires_at")
+                                adminReauthPassword = ""
+                                adminReauthDialog = false
+                                if (adminReauthExpiresAt <= System.currentTimeMillis()) {
+                                    throw IllegalStateException("server returned an invalid reauthentication expiry")
+                                }
+                                loadAdmin()
+                                notice = "تم تأكيد الهوية الإدارية."
+                            } catch (e: Exception) {
+                                notice = userFacingError(e)
+                            }
+                        }
+                    },
+                ) { Text("تأكيد") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    adminReauthDialog = false
+                    adminReauthPassword = ""
+                    tab = "groups"
+                }) { Text("إلغاء") }
+            },
+        )
+    }
+
     if (groupStickerPickerOpen) {
         StickerPickerDialog(
             prefs = container.prefs,

@@ -114,7 +114,8 @@ async function authenticate(request, env) {
   const now = Date.now();
   const user = await env.DB.prepare(
     'SELECT u.id AS id,u.username AS username,u.display_name AS display_name,u.role AS role,' +
-      't.token_hash AS token_hash,t.session_id AS session_id,t.last_seen_at AS last_seen_at ' +
+      't.token_hash AS token_hash,t.session_id AS session_id,t.last_seen_at AS last_seen_at,' +
+      't.admin_reauth_at AS admin_reauth_at ' +
       'FROM tokens t JOIN users u ON u.id=t.user_id ' +
       "WHERE t.token_hash=? AND t.revoked_at IS NULL AND t.expires_at>? AND u.account_status='active'",
   ).bind(hash, now).first();

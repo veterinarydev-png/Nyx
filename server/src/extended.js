@@ -3,6 +3,7 @@
 // are never exposed by administrative endpoints.
 
 import { pushUsers } from './fcm.js';
+import { ADMIN_REAUTH_WINDOW_MS, isAdminReauthFresh, verifyPassword } from './security.js';
 
 const MAX_GROUP_MEMBERS = 100;
 const MAX_UPLOAD_BYTES = 25 * 1024 * 1024;
@@ -56,6 +57,96 @@ async function audit(env, actor, action, entityType, entityId, details = {}, req
   const ipHash = ip ? Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('nyx:audit:' + ip)))).map(x => x.toString(16).padStart(2, '0')).join('') : '';
   await env.DB.prepare('INSERT INTO admin_audit(actor_id,action,entity_type,entity_id,details_json,ip_hash,created_at) VALUES(?,?,?,?,?,?,?)')
     .bind(actor.id, action, entityType, String(entityId), JSON.stringify(details), ipHash, Date.now()).run();
+}
+
+const ADMIN_REAUTH_ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
+const ADMIN_REAUTH_MAX_FAILURES = 5;
+
+function requireRecentAdminReauth(me) {
+  if (!isAdminReauthFresh(me.admin_reauth_at)) {
+    throw new ExtendedError(428, 'admin reauthentication required');
+  }
+}
+
+async function adminReauthenticate(request, env, me) {
+  if (!['admin', 'super_admin'].includes(me.role)) {
+    throw new ExtendedError(403, 'administrative account required');
+  }
+
+  const body = await readBodyJson(request, 8192);
+  const password = typeof body.password === 'string' ? body.password : '';
+  if (!password || password.length > 128) {
+    throw new ExtendedError(400, 'valid password required');
+  }
+
+  const now = Date.now();
+  const cutoff = now - ADMIN_REAUTH_ATTEMPT_WINDOW_MS;
+  // Bound pseudonymous attempt records; retain only the most recent 24 hours.
+  await env.DB.prepare('DELETE FROM admin_reauth_attempts WHERE updated_at < ?')
+    .bind(now - 24 * 60 * 60 * 1000).run();
+  const ip = request.headers.get('cf-connecting-ip') || 'unknown-ip';
+  const ipDigest = await crypto.subtle.digest(
+    'SHA-256',
+    new TextEncoder().encode('nyx:admin-reauth-ip:' + ip),
+  );
+  const ipHash = Array.from(new Uint8Array(ipDigest))
+    .map((value) => value.toString(16).padStart(2, '0'))
+    .join('');
+
+  const attempts = await env.DB.prepare(
+    'SELECT attempt_count,window_started_at,blocked_until FROM admin_reauth_attempts WHERE user_id=? AND ip_hash=?',
+  ).bind(me.id, ipHash).first();
+  if (attempts?.blocked_until > now) {
+    return out(
+      { error: 'too many reauthentication attempts; try again later' },
+      429,
+      { 'retry-after': String(Math.max(1, Math.ceil((attempts.blocked_until - now) / 1000))) },
+    );
+  }
+
+  const user = await env.DB.prepare(
+    "SELECT pass_salt,pass_hash FROM users WHERE id=? AND role IN ('admin','super_admin') AND account_status='active'",
+  ).bind(me.id).first();
+  const verified = user ? await verifyPassword(password, user.pass_salt, user.pass_hash) : false;
+
+  if (!verified) {
+    await env.DB.prepare(
+      'INSERT INTO admin_reauth_attempts(user_id,ip_hash,attempt_count,window_started_at,blocked_until,updated_at) ' +
+      'VALUES(?,?,1,?,0,?) ' +
+      'ON CONFLICT(user_id,ip_hash) DO UPDATE SET ' +
+      'attempt_count=CASE WHEN admin_reauth_attempts.window_started_at<=? THEN 1 ELSE admin_reauth_attempts.attempt_count+1 END, ' +
+      'window_started_at=CASE WHEN admin_reauth_attempts.window_started_at<=? THEN ? ELSE admin_reauth_attempts.window_started_at END, ' +
+      'blocked_until=CASE WHEN (CASE WHEN admin_reauth_attempts.window_started_at<=? THEN 1 ELSE admin_reauth_attempts.attempt_count+1 END)>=? THEN ? ELSE 0 END, ' +
+      'updated_at=?',
+    ).bind(
+      me.id, ipHash, now, now,
+      cutoff, cutoff, now, cutoff, ADMIN_REAUTH_MAX_FAILURES,
+      now + ADMIN_REAUTH_ATTEMPT_WINDOW_MS, now,
+    ).run();
+    throw new ExtendedError(401, 'password verification failed');
+  }
+
+  await env.DB.prepare(
+    'DELETE FROM admin_reauth_attempts WHERE user_id=? AND ip_hash=?',
+  ).bind(me.id, ipHash).run();
+
+  const updated = await env.DB.prepare(
+    'UPDATE tokens SET admin_reauth_at=? WHERE token_hash=? AND revoked_at IS NULL AND expires_at>?',
+  ).bind(now, me.token_hash, now).run();
+  if (!(updated.meta?.changes || 0)) {
+    throw new ExtendedError(401, 'session expired or revoked');
+  }
+
+  await audit(
+    env,
+    me,
+    'admin_reauthentication',
+    'admin_session',
+    me.session_id,
+    { valid_for_ms: ADMIN_REAUTH_WINDOW_MS },
+    request,
+  );
+  return out({ ok: true, reauth_expires_at: now + ADMIN_REAUTH_WINDOW_MS });
 }
 
 function googleBase64UrlBytes(value) {
@@ -162,13 +253,18 @@ async function capabilities(env, userId) {
   return safeJson(row.capabilities_json, []);
 }
 async function requireAdmin(env, me, cap = null) {
-  if (me.role === 'super_admin') return;
+  if (me.role === 'super_admin') {
+    await requireSuper(me);
+    return;
+  }
   if (me.role !== 'admin') throw new ExtendedError(403, 'admin access required');
   const caps = await capabilities(env, me.id);
   if (cap && !caps.includes(cap)) throw new ExtendedError(403, 'permission denied');
+  requireRecentAdminReauth(me);
 }
 async function requireSuper(me) {
   if (me.role !== 'super_admin') throw new ExtendedError(403, 'super admin access required');
+  requireRecentAdminReauth(me);
 }
 async function groupMember(env, groupId, userId) {
   const row = await env.DB.prepare('SELECT role FROM group_members WHERE group_id=? AND user_id=?').bind(groupId, userId).first();
@@ -178,6 +274,7 @@ async function groupMember(env, groupId, userId) {
 async function canReadScope(env, me, type, scopeId, allowSuperAdmin = true) {
   // Super Admin can inspect all stored media; every such access is audited.
   if (allowSuperAdmin && me.role === 'super_admin') {
+    await requireSuper(me);
     await audit(env, me, 'view_media_scope', 'media_scope', scopeId, { scope_type: type });
     return;
   }
@@ -241,6 +338,7 @@ async function groupMembersList(env, me, groupId) {
 }
 
 async function groupUpdate(request, env, me, groupId) {
+  if (me.role === 'super_admin') await requireSuper(me);
   const membership = me.role === 'super_admin' ? { role: 'owner' } : await groupMember(env, groupId, me.id);
   if (!['owner','admin'].includes(membership.role)) throw new ExtendedError(403, 'group admin required');
   const b = await readBodyJson(request);
@@ -291,6 +389,7 @@ async function deleteGroupData(env, groupId) {
 }
 
 async function groupDelete(env, me, groupId, request) {
+  if (me.role === 'super_admin') await requireSuper(me);
   const membership = me.role === 'super_admin' ? { role:'owner' } : await groupMember(env,groupId,me.id);
   if (membership.role !== 'owner') throw new ExtendedError(403,'group owner required');
   const group = await env.DB.prepare('SELECT id,name FROM groups WHERE id=?').bind(groupId).first();
@@ -343,6 +442,7 @@ async function groupSend(request, env, me, groupId) {
 }
 
 async function groupMembersAction(request, env, me, groupId) {
+  if (me.role === 'super_admin') await requireSuper(me);
   const actorRole = me.role === 'super_admin' ? { role: 'owner' } : await groupMember(env, groupId, me.id);
   if (!['owner', 'admin'].includes(actorRole.role)) throw new ExtendedError(403, 'group admin required');
   const b = await readBodyJson(request); const username = text(b.username, 20); const action = text(b.action, 12);
@@ -882,6 +982,7 @@ async function parentLinks(env, me) {
 async function parentChildChats(env, me, childId, request) {
   if (env.PARENTAL_FEATURE_ENABLED !== 'true') throw new ExtendedError(503,'parental supervision is disabled pending legal approval');
   const link=await env.DB.prepare("SELECT id FROM parent_links WHERE guardian_id=? AND child_id=? AND status='active' AND guardian_verified_at IS NOT NULL").bind(me.id,childId).first();
+  if (!link && me.role === 'super_admin') await requireSuper(me);
   if (!link && me.role!=='super_admin') throw new ExtendedError(403,'active guardian link required');
   const rows=await env.DB.prepare('SELECT c.id,c.status,c.created_at,CASE WHEN c.user_a=? THEN ub.username ELSE ua.username END AS peer_username,CASE WHEN c.user_a=? THEN ub.display_name ELSE ua.display_name END AS peer_name,(SELECT body FROM messages m WHERE m.conv_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message,(SELECT created_at FROM messages m WHERE m.conv_id=c.id ORDER BY m.created_at DESC LIMIT 1) AS last_message_at FROM conversations c JOIN users ua ON ua.id=c.user_a JOIN users ub ON ub.id=c.user_b WHERE c.user_a=? OR c.user_b=? ORDER BY last_message_at DESC').bind(childId,childId,childId,childId).all();
   await audit(env,me,'parental_view_chat_list','child_account',childId,{count:(rows.results||[]).length},request);
@@ -890,6 +991,7 @@ async function parentChildChats(env, me, childId, request) {
 async function parentChildMessages(env, me, childId, convId, request) {
   if (env.PARENTAL_FEATURE_ENABLED !== 'true') throw new ExtendedError(503,'parental supervision is disabled pending legal approval');
   const link=await env.DB.prepare("SELECT id FROM parent_links WHERE guardian_id=? AND child_id=? AND status='active' AND guardian_verified_at IS NOT NULL").bind(me.id,childId).first();
+  if (!link && me.role === 'super_admin') await requireSuper(me);
   if (!link && me.role!=='super_admin') throw new ExtendedError(403,'active guardian link required');
   const conv=await env.DB.prepare('SELECT id FROM conversations WHERE id=? AND (user_a=? OR user_b=?)').bind(convId,childId,childId).first();
   if (!conv) throw new ExtendedError(404,'conversation not found');
@@ -901,6 +1003,7 @@ async function parentChildMessages(env, me, childId, convId, request) {
 async function parentChildGroups(env, me, childId, request) {
   if (env.PARENTAL_FEATURE_ENABLED !== 'true') throw new ExtendedError(503,'parental supervision is disabled pending legal approval');
   const link=await env.DB.prepare("SELECT id FROM parent_links WHERE guardian_id=? AND child_id=? AND status='active' AND guardian_verified_at IS NOT NULL").bind(me.id,childId).first();
+  if (!link && me.role === 'super_admin') await requireSuper(me);
   if (!link && me.role !== 'super_admin') throw new ExtendedError(403,'active verified guardian link required');
   const rows=await env.DB.prepare('SELECT g.id,g.name,g.description,gm.role,(SELECT COUNT(*) FROM group_members x WHERE x.group_id=g.id) AS member_count FROM group_members gm JOIN groups g ON g.id=gm.group_id WHERE gm.user_id=? ORDER BY g.updated_at DESC').bind(childId).all();
   await audit(env,me,'parental_view_group_list','child_account',childId,{count:(rows.results||[]).length},request);
@@ -909,6 +1012,7 @@ async function parentChildGroups(env, me, childId, request) {
 async function parentChildGroupMessages(env, me, childId, groupId, request) {
   if (env.PARENTAL_FEATURE_ENABLED !== 'true') throw new ExtendedError(503,'parental supervision is disabled pending legal approval');
   const link=await env.DB.prepare("SELECT id FROM parent_links WHERE guardian_id=? AND child_id=? AND status='active' AND guardian_verified_at IS NOT NULL").bind(me.id,childId).first();
+  if (!link && me.role === 'super_admin') await requireSuper(me);
   if (!link && me.role !== 'super_admin') throw new ExtendedError(403,'active verified guardian link required');
   const membership=await env.DB.prepare('SELECT 1 AS yes FROM group_members WHERE group_id=? AND user_id=?').bind(groupId,childId).first();
   if (!membership) throw new ExtendedError(404,'group not found for child');
@@ -1343,6 +1447,7 @@ export async function extendedRoute(request, env, me) {
   const url=new URL(request.url); const path=url.pathname; const method=request.method;
   let m;
   try {
+    if (method==='POST' && path==='/v1/admin/reauth') return await adminReauthenticate(request,env,me);
     if (method==='GET' && path==='/v1/me') {
       const own=await env.DB.prepare('SELECT email,email_verified_at,phone_e164,phone_verified_at,birth_date FROM users WHERE id=?').bind(me.id).first();
       return out({
@@ -1394,7 +1499,7 @@ export async function extendedRoute(request, env, me) {
     if (gm && method==='DELETE') return await groupDelete(env,me,gm[1],request);
     gm=/^\/v1\/groups\/([0-9a-f-]{36})\/membership$/.exec(path);
     if (gm && method==='DELETE') return await groupLeave(env,me,gm[1],request);
-    let m=/^\/v1\/groups\/([0-9a-f-]{36})\/messages$/.exec(path);
+    m=/^\/v1\/groups\/([0-9a-f-]{36})\/messages$/.exec(path);
     if (m && method==='GET') return await groupMessages(env,me,m[1],url);
     if (m && method==='POST') return await groupSend(request,env,me,m[1]);
     if (method==='POST' && path==='/v1/media/upload') return await uploadMedia(request,env,me,url);

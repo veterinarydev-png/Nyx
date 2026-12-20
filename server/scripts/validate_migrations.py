@@ -62,7 +62,7 @@ assert report == ("evidence", None), report
 # New account, recovery, Nearby and per-device session schema (migration 0010).
 required_columns = {
     "users": {"email", "phone_e164", "birth_date", "email_verified_at", "phone_verified_at", "google_sub"},
-    "tokens": {"session_id", "device_name", "platform", "last_seen_at"},
+    "tokens": {"session_id", "device_name", "platform", "last_seen_at", "admin_reauth_at"},
     "nearby_presence": {"presence_id", "radio_id", "user_id", "expires_at"},
 }
 for table, required in required_columns.items():
@@ -75,6 +75,7 @@ required_tables = {
     "password_reset_codes",
     "nearby_presence",
     "location_shares",
+    "admin_reauth_attempts",
 }
 actual_tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
 assert required_tables <= actual_tables, required_tables - actual_tables
